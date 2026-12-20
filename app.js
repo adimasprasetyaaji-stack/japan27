@@ -6,14 +6,14 @@
  */
 (function () {
   'use strict';
-  var APP_VERSION = '2026.12.20-1';
+  var APP_VERSION = '2026.12.20-3';
   var K = { cfg: 'jp27_api_cfg_v1', dev: 'jp27_device_v1', trip: 'jp27_trip_v2', state: 'jp27_state_v2', queue: 'jp27_queue_v2', exp: 'jp27_expenses_v2', srvExp: 'jp27_srv_expenses_v2', ui: 'jp27_ui_v2' };
   var TZ = 'Asia/Tokyo';
   var KAT = ['Hotel', 'Tiket & atraksi', 'Makan', 'Transport', 'Pesawat', 'Purchase', 'Data package', 'Clothing', 'Souvenir', 'Taxes'];
   var KATCOL = { Hotel: '#253A66', 'Tiket & atraksi': '#C8452D', Makan: '#E39A2D', Transport: '#1F7A8C', Pesawat: '#6B4FA0', Purchase: '#8A4B0F', 'Data package': '#4C8BD6', Clothing: '#2E7D5B', Souvenir: '#D46A9F', Taxes: '#7A8396', 'Lain-lain': '#B5BCCA' };
   var KAT_OLD = { Akomodasi: 'Hotel', 'Pesawat domestik': 'Pesawat', 'Belanja & oleh-oleh': 'Purchase' };
   var UNPLANNED = ['Purchase', 'Data package', 'Clothing', 'Souvenir', 'Taxes'];
-  var SUMBER = [['cash', 'Cash'], ['cc', 'Kartu kredit'], ['debit', 'Debit'], ['ic', 'Suica/IC'], ['qr', 'QR']];
+  var SUMBER = [['cash', 'Cash/Suica/IC'], ['cc', 'Kartu kredit'], ['debit', 'Debit']];
   var WD = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
   var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
@@ -36,7 +36,7 @@
     return { iso: o.year + '-' + o.month + '-' + o.day, md: o.month + '-' + o.day };
   }
   function mdLabel(md) { var d = new Date(Date.UTC(2027, +md.slice(0, 2) - 1, +md.slice(3))); return WD[d.getUTCDay()] + ' ' + (+md.slice(3)) + ' ' + MON[d.getUTCMonth()]; }
-  function toast(t) { var el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(function () { el.hidden = true; }, 3200); }
+  function toast(t, lbl, fn) { var el = $('#toast'); el.textContent = t; if (lbl) { var b = document.createElement('button'); b.className = 'tbtn'; b.textContent = lbl; b.onclick = function () { el.hidden = true; fn(); }; el.appendChild(b); } el.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(function () { el.hidden = true; }, lbl ? 6000 : 3200); }
   var CHK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4L19 7.5"/></svg>';
   var CHEV = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
 
@@ -160,7 +160,7 @@
   function sync() {
     if (!cfg || net.busy) return Promise.resolve();
     if (!navigator.onLine) { renderBadge(); return Promise.resolve(); }
-    net.busy = true; net.err = ''; renderBadge();
+    net.busy = true; net.err = ''; renderBadge(); heartbeat();
     var p = Promise.resolve();
     // 1. upload file baru
     p = p.then(function () { return fall(); }).then(function (files) {
@@ -203,8 +203,8 @@
       });
     }).then(function () { return api(cfg, 'getState', {}).then(function (st) { S = st || S; lsSet(K.state, S); }); })
       .then(function () { return api(cfg, 'getExpenses', {}).then(function (r) { SEXP = r.rows || []; lsSet(K.srvExp, SEXP); EXP.forEach(function (e) { if (e.synced && SEXP.some(function (x) { return x.appId === e.id; })) e.inSheet = true; }); EXP = EXP.filter(function (e) { return !e.inSheet; }); lsSet(K.exp, EXP); }); });
-    return p.then(function () { net.last = nowISO(); }, function (e) {
-      net.err = e.message; if (e.code === 'auth') openSetup('Token ditolak server. Tempel kode setup yang baru.');
+    return p.then(function () { net.last = nowISO(); logSync('Berhasil'); }, function (e) {
+      net.err = e.message; logSync('Gagal: ' + e.message); if (e.code === 'auth') openSetup('Token ditolak server. Tempel kode setup yang baru.');
     }).then(function () { net.busy = false; renderBadge(); prefetch(); if (conflicts.length) showConflict(); else render(); });
   }
   /* unduh foto/PDF dari HP lain agar bisa dibuka offline */
@@ -255,6 +255,52 @@
     return hdr('Japan Winter 2027', 'Memuat data…') + '<div class="wrap"><div class="card"><p class="sub">' + (net.err ? esc(net.err) : 'Mengambil data trip pertama kali. Setelah ini aplikasi bisa dibuka tanpa sinyal.') + '</p><button class="btn" data-act="sync">Coba lagi</button></div></div>';
   }
 
+  /* ------------------------------------------------------------ ikon (Lucide, ISC) */
+  var ICP = {
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    down: '<path d="m6 9 6 6 6-6"/>',
+    left: '<path d="m15 18-6-6 6-6"/>',
+    right: '<path d="m9 18 6-6-6-6"/>',
+    x: '<path d="M18 6 6 18M6 6l12 12"/>',
+    pin: '<path d="M20 10c0 4.99-5.54 10.19-7.4 11.8a1 1 0 0 1-1.2 0C9.54 20.19 4 14.99 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>',
+    nav: '<path d="m3 11 19-9-9 19-2-8-8-2z"/>',
+    clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+    bed: '<path d="M2 4v16M2 8h18a2 2 0 0 1 2 2v10M2 17h20M6 8v9"/>',
+    plus: '<path d="M5 12h14M12 5v14"/>',
+    minus: '<path d="M5 12h14"/>',
+    reset: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+    edit: '<path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/>',
+    trash: '<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+    star: '<path d="M11.53 2.3a.53.53 0 0 1 .95 0l2.31 4.68a2.12 2.12 0 0 0 1.6 1.16l5.17.76a.53.53 0 0 1 .29.9l-3.74 3.64a2.12 2.12 0 0 0-.61 1.88l.88 5.14a.53.53 0 0 1-.77.56l-4.62-2.43a2.12 2.12 0 0 0-1.97 0L6.4 21.01a.53.53 0 0 1-.77-.56l.88-5.14a2.12 2.12 0 0 0-.61-1.88L2.16 9.8a.53.53 0 0 1 .29-.9l5.17-.76a2.12 2.12 0 0 0 1.6-1.16z"/>',
+    link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+    image: '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/>',
+    wallet: '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>',
+    phone: '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>',
+    volume: '<path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6A1.4 1.4 0 0 1 5.4 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="M16 9a5 5 0 0 1 0 6M19.36 18.36a9 9 0 0 0 0-12.73"/>',
+    expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
+    refresh: '<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>',
+    smartphone: '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
+    copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+    info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
+    alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+    map: '<path d="M14.1 4.6a2 2 0 0 0-1.79 0L8.89 6.3a2 2 0 0 1-1.79 0L3.72 4.62A1 1 0 0 0 2.27 5.5v12.76a1 1 0 0 0 .55.9l4.28 2.14a2 2 0 0 0 1.79 0l3.42-1.71a2 2 0 0 1 1.79 0l4.28 2.14a1 1 0 0 0 1.45-.9V7.98a1 1 0 0 0-.55-.9z"/><path d="M15 5.76v15M9 3.24v15"/>',
+    route: '<circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/>'
+  };
+  function ic(n, sz) { return '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"' + (sz ? ' style="width:' + sz + 'px;height:' + sz + 'px"' : '') + '>' + (ICP[n] || '') + '</svg>'; }
+  function gmap(q) { return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q); }
+  function gdir(a, b) { return a && a.lat ? 'https://www.google.com/maps/dir/?api=1&origin=' + a.lat + ',' + a.lng + '&destination=' + b.lat + ',' + b.lng + '&travelmode=transit' : 'https://www.google.com/maps/search/?api=1&query=' + b.lat + ',' + b.lng; }
+  function dayNo(md) { return D.mds.indexOf(md) + 1; }
+  function nowHM() { var p = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()); return p.replace(/^24/, '00'); }
+  /* status kegiatan: done | miss (jamnya lewat, belum dicentang) | todo */
+  function stOf(p) {
+    if (sv('done/' + p.key)) return 'done';
+    var t = tokyoMD(), md = p.t.slice(0, 5);
+    if (md < t.md || (md === t.md && p.t.slice(6) < nowHM())) return t.iso.slice(0, 4) >= '2027' ? 'miss' : 'todo';
+    return 'todo';
+  }
+  function kmTxt(m) { return m == null ? '' : m < 1000 ? (Math.round(m / 10) * 10) + ' m' : (m < 10000 ? (m / 1000).toFixed(1).replace('.', ',') : Math.round(m / 1000).toLocaleString('id-ID')) + ' km'; }
+
   /* ------------------------------------------------------------ Jadwal */
   function supRows(md) {
     var out = [];
@@ -262,117 +308,241 @@
     (D.t.mus || []).forEach(function (x) { if (x.t && x.t.slice(0, 5) === md) out.push({ t: x.t, kind: 'mus', x: x }); });
     return out;
   }
-  function actRow(p, prev) {
-    var done = !!sv('done/' + p.key), dt = distTxt(prev, p);
-    return '<div class="row' + (done ? ' done' : '') + '"><span class="t">' + esc(p.t.slice(6)) + '</span><a class="c" href="#detail/' + encodeURIComponent(p.key) + '" style="text-decoration:none;color:inherit"><span class="n">' + esc(hotelize(p.n)) + (p.k === 'idea' ? ' (opsional)' : '') + '</span>' + (dt ? '<span class="s dist">' + dt + '</span>' : '') +
-      (sv('note/' + p.key) ? '<span class="s">Catatan: ' + esc(sv('note/' + p.key)) + '</span>' : '') + '</a>' +
-      '<button class="chk" aria-pressed="' + done + '" aria-label="Tandai selesai" data-act="done" data-key="' + esc(p.key) + '">' + CHK + '</button></div>';
+  function tlAct(p, prev) {
+    var st = stOf(p), d = distM(prev, p), note = sv('note/' + p.key);
+    return '<div class="tl ' + st + '"><span class="tm">' + esc(p.t.slice(6)) + '</span><span class="rail"><span class="dot2"></span></span>' +
+      '<button class="body" data-act="detail" data-key="' + esc(p.key) + '"><span class="n">' + esc(hotelize(p.n)) + '</span><span class="meta">' +
+      (p.k === 'idea' ? '<span class="pill p-opt">opsional</span>' : '') + (st === 'miss' ? '<span class="pill p-miss">terlewat</span>' : '') +
+      (d != null && d >= 50 ? '<span class="d">± ' + kmTxt(d) + '</span>' : '') + (note ? '<span>· ada catatan</span>' : '') + (((sv('photos/' + p.key) || []).length) ? '<span>· ' + (sv('photos/' + p.key) || []).length + ' foto</span>' : '') +
+      '</span></button><button class="ck" aria-pressed="' + (st === 'done') + '" aria-label="Tandai terlaksana" data-act="done" data-key="' + esc(p.key) + '">' + ic('check', 20) + '</button></div>';
   }
-  function dayBody(md) {
-    var items = (D.days[md] || []).map(function (p) { return { t: p.t, kind: 'act', p: p }; });
-    if (UI.sup) items = items.concat(supRows(md));
+  function tlFac(s) {
+    var x = s.x, w = s.kind === 'wc';
+    return '<div class="tl fac"><span class="tm">' + esc(s.t.slice(6)) + '</span><span class="rail"><span class="dot2" style="background:' + (w ? 'var(--wc)' : 'var(--mus)') + '"></span></span>' +
+      '<a class="fx" style="text-decoration:none;color:inherit" target="_blank" rel="noopener" href="' + gmap(x.q || x.n) + '"><span class="pill ' + (w ? 'p-wc' : 'p-mus') + '">' + (w ? 'WC' : 'Salat') + '</span><span style="font-size:12.5px;line-height:1.4"><b style="font-weight:600;color:var(--h)">' + esc(hotelize(x.n)) + '</b> <span style="color:var(--muted)">' + esc(hotelize(x.note || '')) + '</span></span></a></div>';
+  }
+  function dayBody(md, stf) {
+    var acts = (D.days[md] || []), items = acts.filter(function (p) { return !stf || stOf(p) === stf; }).map(function (p) { return { t: p.t, kind: 'act', p: p }; });
+    if (UI.sup && !stf) items = items.concat(supRows(md));
     items.sort(function (a, b) { return a.t === b.t ? (a.kind === 'act' ? -1 : 1) : a.t.localeCompare(b.t); });
-    var last = null;
-    var h = items.map(function (it) {
-      if (it.kind === 'act') { var r = actRow(it.p, last); if (it.p.lat) last = it.p; return r; }
-      var x = it.x;
-      return '<div class="sup"><span class="t">' + esc(it.t.slice(6)) + '</span><span class="tag ' + it.kind + '">' + (it.kind === 'wc' ? 'WC' : 'Salat') + '</span><span style="flex:1"><span class="n" style="display:block;font-size:13.5px;font-weight:500">' + esc(hotelize(x.n)) + '</span><span class="s" style="display:block;font-size:12px;color:var(--muted)">' + esc(hotelize(x.note)) + ' · ' + esc(x.v || '') + '</span>' +
-        '<a href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(x.q || x.n) + '" target="_blank" rel="noopener" style="font-size:12px;font-weight:600">Maps ↗</a></span></div>';
+    var hot = hotelOfDay(md), h = hot ? '<div class="hotel">' + ic('bed', 15) + '<span>Malam ini: <b>' + esc(hot.name) + '</b></span></div>' : '';
+    h += items.map(function (it) {
+      if (it.kind !== 'act') return tlFac(it);
+      var i = acts.indexOf(it.p), prev = null; for (var j = i - 1; j >= 0; j--) if (acts[j].lat) { prev = acts[j]; break; }
+      return tlAct(it.p, prev);
     }).join('');
     var rest = (D.t.rest || {})[md] || [];
-    if (UI.sup && rest.length) h += '<div class="rest"><p class="lbl">Tempat istirahat kalau anak capek</p><ul>' + rest.map(function (r) { return '<li><b>' + esc(r[0]) + '</b> · ' + esc(r[1]) + ' <a href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(r[0]) + '" target="_blank" rel="noopener">Maps ↗</a></li>'; }).join('') + '</ul></div>';
-    if (UI.sup && !supRows(md).some(function (s) { return s.kind === 'mus'; })) h += '<p class="small" style="margin:6px 0 4px">Musala belum ada di data hari ini.</p>';
+    if (UI.sup && !stf && rest.length) h += '<div class="restbox"><p class="slbl" style="color:var(--muted);margin-bottom:4px">TEMPAT ISTIRAHAT KALAU ANAK CAPEK</p>' + rest.map(function (r) { return '<p><b style="color:var(--h)">' + esc(r[0]) + '</b> · ' + esc(r[1]) + ' <a href="' + gmap(r[0]) + '" target="_blank" rel="noopener">Maps</a></p>'; }).join('') + '</div>';
     return h;
   }
   function vJadwal() {
     var nd = needData(); if (nd) return nd;
-    var today = tokyoMD().md, inTrip = D.mds.indexOf(today) >= 0;
-    var mds = UI.filter === 'today' ? (inTrip ? [today] : []) : D.mds;
-    var h = hdr('Japan Winter 2027 · ' + mdLabel(D.mds[0]) + '–' + mdLabel(D.mds[D.mds.length - 1]), 'Jadwal');
-    h += '<div class="chips"><button class="chip" data-act="filter" data-v="today" aria-pressed="' + (UI.filter === 'today') + '">Hari ini</button><button class="chip" data-act="filter" data-v="all" aria-pressed="' + (UI.filter !== 'today') + '">All</button><button class="chip sup" data-act="sup" aria-pressed="' + !!UI.sup + '">' + (UI.sup ? '✓ ' : '') + 'Toilet · musala · istirahat</button></div><div class="wrap">';
-    if (!mds.length) h += '<div class="card"><p class="ti">Hari ini belum masuk masa trip</p><p class="sub">Trip ' + esc(mdLabel(D.mds[0])) + ' sampai ' + esc(mdLabel(D.mds[D.mds.length - 1])) + '. Pilih All untuk melihat semua hari.</p></div>';
+    var today = tokyoMD().md, inTrip = D.mds.indexOf(today) >= 0, scope = UI.filter === 'today' ? 'today' : 'all';
+    var mds = scope === 'today' ? (inTrip ? [today] : []) : D.mds;
+    var pool = []; mds.forEach(function (md) { pool = pool.concat(D.days[md] || []); });
+    var n = { done: 0, todo: 0, miss: 0 }; pool.forEach(function (p) { n[stOf(p)]++; });
+    var tot = pool.length, pct = tot ? Math.round(n.done / tot * 100) : 0, stf = UI.st || '';
+    var h = hdr('Japan Winter 2027 · ' + mdLabel(D.mds[0]) + ' – ' + mdLabel(D.mds[D.mds.length - 1]), 'Jadwal').replace('class="hdr"', 'class="hdr lift"');
+    h += '<div class="card lift-card"><div style="display:flex;gap:14px;align-items:center"><div class="ring" style="background:conic-gradient(var(--ok) ' + pct + '%,#E3E9F4 0)"><div><b>' + pct + '%</b><span>terlaksana</span></div></div>' +
+      '<div style="flex:1;min-width:0"><p class="slbl" style="color:var(--muted)">' + (scope === 'today' ? 'HARI INI' + (inTrip ? ' · H' + dayNo(today) : '') : 'SELURUH TRIP · ' + D.mds.length + ' HARI') + '</p><p style="margin:6px 0 0;font:700 17px/1.25 var(--sg);color:var(--h)">' + n.done + ' dari ' + tot + ' kegiatan</p><p class="small" style="margin:4px 0 0">' + (n.miss ? n.miss + ' terlewat belum dicentang' : 'Ketuk kartu di bawah untuk filter') + '</p></div></div>' +
+      '<div class="tiles3">' + [['done', 'Terlaksana', 'var(--ok)'], ['todo', 'Belum', 'var(--pri)'], ['miss', 'Terlewat', 'var(--bad)']].map(function (x) {
+        var on = stf === x[0]; return '<button class="stile" data-act="stf" data-v="' + x[0] + '" aria-pressed="' + on + '" style="' + (on ? 'border-color:' + x[2] + ';background:#F7FAFF' : '') + '"><b style="color:' + x[2] + '">' + n[x[0]] + '</b><span>' + x[1] + '</span></button>';
+      }).join('') + '</div>';
+    if (scope === 'all') h += '<div class="strip" aria-label="Progres per hari">' + D.mds.map(function (md) {
+      var a = D.days[md] || [], dn = a.filter(function (p) { return sv('done/' + p.key); }).length, ms = a.filter(function (p) { return stOf(p) === 'miss'; }).length, r = a.length ? dn / a.length : 0;
+      return '<button class="dbar' + (md === today ? ' now' : '') + '" data-act="jump" data-md="' + md + '" aria-label="H' + dayNo(md) + ' ' + Math.round(r * 100) + '%"><span class="tr"><i style="height:' + Math.max(6, r * 100) + '%;background:' + (r === 1 ? 'var(--ok)' : ms ? 'var(--miss)' : r ? 'var(--pri)' : '#D2DAE8') + '"></i></span><small>' + dayNo(md) + '</small></button>';
+    }).join('') + '</div>';
+    h += '</div><div class="tbar"><div class="seg"><button data-act="filter" data-v="today" aria-pressed="' + (scope === 'today') + '">Hari ini</button><button data-act="filter" data-v="all" aria-pressed="' + (scope === 'all') + '">Semua hari</button></div>' +
+      '<button class="facbtn" data-act="sup" aria-pressed="' + !!UI.sup + '">' + (UI.sup ? ic('check', 15) : '') + 'WC · salat</button></div><div class="wrap">';
+    if (stf) h += '<div class="fpill"><span>Filter: ' + { done: 'Terlaksana', todo: 'Belum', miss: 'Terlewat' }[stf] + ' · ' + n[stf] + ' kegiatan</span><button data-act="stf" data-v="">Hapus filter</button></div>';
+    if (!mds.length) h += '<div class="card"><p class="ti">Hari ini belum masuk masa trip</p><p class="sub">Trip ' + esc(mdLabel(D.mds[0])) + ' sampai ' + esc(mdLabel(D.mds[D.mds.length - 1])) + '. Pilih Semua hari untuk melihat jadwal lengkap.</p></div>';
+    var shown = 0;
     mds.forEach(function (md) {
-      var i = D.mds.indexOf(md), acts = D.days[md] || [], doneN = acts.filter(function (p) { return sv('done/' + p.key); }).length;
-      var open = md === today || UI.filter === 'today' || UI.open[md];
-      var hot = hotelOfDay(md), w = supRows(md), nWc = w.filter(function (x) { return x.kind === 'wc'; }).length;
-      h += '<section class="day' + (open ? ' open' : '') + (md === today ? ' today' : '') + '"><button class="dayh" data-act="day" data-md="' + md + '" aria-expanded="' + !!open + '"><span class="no">H' + (i + 1) + '</span><span class="body"><span class="ti" style="display:block">' + esc(mdLabel(md)) + (md === today ? ' · hari ini' : '') + '</span>' +
-        '<span class="sub" style="display:block">' + acts.length + ' kegiatan' + (doneN ? ' · ' + doneN + ' selesai' : '') + ' · ' + nWc + ' toilet · ' + (w.length - nWc) + ' musala · ' + ((D.t.rest || {})[md] || []).length + ' tempat istirahat</span>' +
-        (open ? (hot ? '<span class="sub" style="display:block">Malam ini: ' + esc(hot.name) + '</span>' : '') : '<span class="sub" style="display:block;color:var(--ink)">' + esc(hotelize((D.t.days.sub || {})[md] || '')) + '</span>') + '</span>' + CHEV + '</button>' +
-        (open ? '<div class="acts">' + dayBody(md) + '</div>' : '') + '</section>';
+      var acts = D.days[md] || [], dn = acts.filter(function (p) { return sv('done/' + p.key); }).length, ms = acts.filter(function (p) { return stOf(p) === 'miss'; }).length;
+      if (stf && !acts.some(function (p) { return stOf(p) === stf; })) return;
+      shown++;
+      var open = scope === 'today' || !!stf || (UI.open[md] != null ? UI.open[md] : md === today), r = acts.length ? dn / acts.length : 0, now = md === today;
+      h += '<section class="dcard' + (open ? ' open' : '') + (now ? ' now' : '') + (r === 1 ? ' full' : '') + '" id="d-' + md + '"><button class="dhead" data-act="day" data-md="' + md + '" aria-expanded="' + open + '">' +
+        '<span class="dbadge">' + (r === 1 ? ic('check', 20) : 'H' + dayNo(md)) + '</span><span class="dmain"><span style="display:flex;gap:6px;align-items:center"><b>' + esc(mdLabel(md)) + '</b>' + (now ? '<span class="nowtag">Hari ini</span>' : '') + '</span>' +
+        '<span class="small" style="color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(hotelize((D.t.days.sub || {})[md] || '')) + '</span>' +
+        '<span class="pbar"><span class="tr"><i style="width:' + (r * 100).toFixed(0) + '%;background:' + (r === 1 ? 'var(--ok)' : 'var(--pri)') + '"></i></span><span style="color:' + (ms ? 'var(--bad)' : 'var(--muted)') + '">' + dn + '/' + acts.length + (ms ? ' · ' + ms + ' terlewat' : '') + '</span></span></span>' +
+        '<span class="chev">' + ic('down', 20) + '</span></button>' + (open ? '<div class="tline">' + dayBody(md, stf) + '</div>' : '') + '</section>';
     });
+    if (stf && !shown) h += '<div class="empty">Tidak ada kegiatan dengan status ini.</div>';
     return h + '</div>';
   }
 
-  /* ------------------------------------------------------------ Detail */
+  /* ------------------------------------------------------------ Detail (pop-up) */
   function prevOf(p) {
     var arr = D.days[p.t.slice(0, 5)] || [], i = arr.indexOf(p);
-    return i > 0 ? arr[i - 1] : null;
+    for (var j = i - 1; j >= 0; j--) if (arr[j].lat) return arr[j];
+    return null;
   }
+  function seqAll() { var a = []; D.mds.forEach(function (md) { a = a.concat(D.days[md] || []); }); return a; }
   function expFor(key) {
     var list = SEXP.filter(function (x) { return x.key === key; }).map(function (x) { return { yen: x.yen, item: x.item, bayar: x.bayar }; });
     EXP.forEach(function (e) { if (e.key === key) list.push({ yen: e.currency === 'IDR' ? e.nominal / D.fx : e.nominal, item: e.item, pending: !e.synced }); });
     return list;
   }
-  function vDetail(key) {
-    var nd = needData(); if (nd) return nd;
-    var p = D.byKey[key]; if (!p) return hdr('', 'Tidak ditemukan', '', ['#jadwal', 'Jadwal']) + '<div class="empty">Kegiatan ini tidak ada lagi di data terbaru.</div>';
-    var I = p.info || {}, md = p.t ? p.t.slice(0, 5) : '';
-    var h = hdr('', hotelize(p.n), '<span class="meta">' + esc(md ? mdLabel(md) + ' · ' + p.t.slice(6) : '') + (p.k === 'idea' ? ' · opsional' : '') + '</span>', ['#jadwal', 'Jadwal']) + '<div class="wrap">';
-    if (p.note) h += '<div class="card"><p class="lbl">Catatan</p><p style="margin:0">' + rich(hotelize(p.note)) + '</p></div>';
-    var secs = [['DESKRIPSI', '#253A66', I.d], ['FOTO IKONIK', '#8A4B0F', I.f], ['MUST SEE', '#9B2C1C', I.m], ['RUTE &amp; BIAYA', '#1F5C99', I.r], ['AKSES STROLLER', '#2E7D5B', I.a], ['TIKET MASUK', '#5B3A8C', I.t]];
+  function detailHTML(key) {
+    var p = D.byKey[key];
+    if (!p) return '<div class="dtop"><div class="grab"></div><h2>Tidak ditemukan</h2></div><div class="in"><p class="sub">Kegiatan ini tidak ada lagi di data terbaru.</p><button class="btn" data-act="closedetail">Tutup</button></div>';
+    var I = p.info || {}, md = p.t ? p.t.slice(0, 5) : '', st = stOf(p), done = st === 'done';
+    var seq = seqAll(), si = seq.indexOf(p), pv = seq[si - 1], nx = seq[si + 1];
+    var h = '<div class="dtop"><div class="grab"></div><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span class="eyebrow" style="font-size:12px;opacity:.85">H' + dayNo(md) + ' · ' + esc(mdLabel(md)) + ' · ' + esc(p.t.slice(6)) + '</span><button class="x2" data-act="closedetail" aria-label="Tutup">' + ic('x', 20) + '</button></div>' +
+      '<h2>' + esc(hotelize(p.n)) + '</h2><div style="display:flex;gap:6px;flex-wrap:wrap">' + (p.k === 'idea' ? '<span class="pill p-opt">opsional</span>' : '') + (done ? '<span class="pill p-ok">Terlaksana</span>' : st === 'miss' ? '<span class="pill p-miss">Terlewat</span>' : '<span class="pill" style="background:rgba(255,255,255,.16);color:#fff">Belum</span>') + '</div></div><div class="in">';
+    var prev = prevOf(p), mi = D.mds.indexOf(md), hot = (mi > 0 ? hotelOfDay(D.mds[mi - 1]) : null) || hotelOfDay(md);
+    h += '<div class="btnrow"><button class="btn ' + (done ? '' : 'okfill') + '" data-act="done" data-key="' + esc(key) + '">' + ic(done ? 'reset' : 'check') + (done ? ' Batalkan' : ' Tandai terlaksana') + '</button><a class="btn" target="_blank" rel="noopener" href="' + (p.lat ? gdir(prev, p) : gmap(p.n)) + '">' + ic('nav') + ' Maps</a></div>';
+    var d = distM(prev, p);
+    h += '<div class="from"><span class="sq">' + ic('route', 18) + '</span><div style="flex:1;min-width:0"><p class="slbl" style="color:var(--pri);margin-bottom:4px">TRANSPORT</p><p style="margin:0;font-size:13.5px;color:var(--h);font-weight:600">Dari ' + esc(prev ? hotelize(prev.n) : (hot ? hot.name : 'titik sebelumnya')) + (d != null && d >= 50 ? ' · ± ' + kmTxt(d) : '') + '</p>' +
+      (p.route ? '<p class="small" style="margin:4px 0 0;line-height:1.5">' + rich(hotelize(p.route)) + '</p>' : '') + (p.gwr ? '<p class="small" style="margin:6px 0 0;line-height:1.5;background:var(--bg);border-radius:8px;padding:6px 8px"><b>Google Maps ♿</b> (dicek 11 Nov): ' + rich(hotelize(p.gwr)) + '</p>' : '') + '</div></div>';
+    if (p.note) h += '<div class="card"><p class="slbl" style="color:var(--brown)">CATATAN</p><p style="margin:0;font-size:13.5px">' + rich(hotelize(p.note)) + '</p></div>';
+    var secs = [['DESKRIPSI', 'var(--h)', I.d], ['FOTO IKONIK', 'var(--brown)', I.f], ['MUST SEE', 'var(--bad)', I.m], ['RUTE &amp; BIAYA', 'var(--pri)', I.r], ['AKSES STROLLER', 'var(--ok)', I.a], ['TIKET MASUK', 'var(--vio)', I.t]];
     var sh = secs.filter(function (s) { return s[2] && s[2] !== '—'; }).map(function (s) {
-      var extra = '';
-      if (s[0] === 'FOTO IKONIK') extra = ' <a href="https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(p.n.replace(/\(.*?\)/g, '') + ' Japan') + '" target="_blank" rel="noopener">Lihat foto ↗</a>';
-      if (s[0] === 'AKSES STROLLER' && p.gwr) extra = '<span style="display:block;margin-top:6px;background:#F3F6FB;border-radius:8px;padding:6px 8px;font-size:13px"><b>Google Maps ♿</b> (dicek 11 Nov dari titik sebelumnya atau hotel): ' + rich(hotelize(p.gwr)) + '</span>';
+      var extra = s[0] === 'FOTO IKONIK' ? ' <a href="https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(p.n.replace(/\(.*?\)/g, '') + ' Japan') + '" target="_blank" rel="noopener">Lihat foto</a>' : '';
       return '<div class="sec"><h3 style="color:' + s[1] + '">' + s[0] + '</h3><p>' + rich(hotelize(s[2])) + extra + '</p></div>';
     }).join('');
-    if (p.route) sh += '<div class="sec"><h3 style="color:#1F5C99">RUTE DARI TITIK SEBELUMNYA</h3><p>' + rich(hotelize(p.route)) + '</p></div>';
     if (sh) h += '<div class="card" style="gap:0">' + sh + '<p class="small" style="margin:8px 0 0">Biaya per orang (dewasa / anak). ESTIMASI per Nov 2026 kecuali disebut sumbernya.</p></div>';
-    // foto referensi
     var photos = sv('photos/' + key) || [];
-    h += '<div class="card"><p class="lbl">Foto referensi (untuk ditiru)</p><div class="grid3" id="refgrid">' +
+    h += '<div class="card"><p class="slbl" style="color:var(--vio)">FOTO REFERENSI</p><div class="grid3">' +
       photos.map(function (x, i) { return '<button class="thumb" data-act="photo" data-key="' + esc(key) + '" data-i="' + i + '" data-lid="' + esc(x.lid || '') + '" data-rid="' + esc(x.rid || '') + '"><span>' + esc(x.note || x.name || 'Foto') + '</span></button>'; }).join('') +
-      '<label class="add"><b>+</b>Upload foto<input type="file" accept="image/*" hidden data-act="addphoto" data-key="' + esc(key) + '"></label></div>' +
-      '<p class="small" style="margin:0">Foto disimpan di HP (bisa dilihat tanpa sinyal), lalu dikirim ke Drive dan HP kedua saat ada sinyal.</p></div>';
-    // data perjalanan
-    var prev = prevOf(p), hot = hotelOfDay(md), c = p.planc || [0, 0, 0], ex = expFor(key), act = ex.reduce(function (s, x) { return s + (x.yen || 0); }, 0);
-    h += '<div class="card" style="gap:0">' +
-      '<div class="kv"><span class="k">Dari</span><span class="v">' + esc(prev ? hotelize(prev.n) + ' (' + prev.t.slice(6) + ')' : (hot ? 'Hotel: ' + hot.name : '—')) + '</span></div>' +
-      '<div class="kv"><span class="k">Biaya plan</span><span class="v num">Transport ' + yen(c[0]) + ' · tiket ' + yen(c[1]) + ' · makan ' + yen(c[2]) + ' <span class="small">(keluarga, ESTIMASI)</span>' + ((D.t.plannote || {})[p.n] ? '<br><span class="small">' + esc(hotelize(D.t.plannote[p.n])) + '</span>' : '') + '</span></div>' +
-      '<div class="kv"><span class="k">Aktual</span><span class="v num">' + (ex.length ? yen(act) + ' · ' + ex.length + ' transaksi' + (ex.some(function (x) { return x.pending; }) ? ' (sebagian menunggu sinyal)' : '') : '<span class="small">Belum dicatat</span>') + '</span></div>' +
-      '<div class="kv" style="flex-direction:column;gap:6px"><span class="k">Catatan saya</span><textarea data-act="note" data-key="' + esc(key) + '" placeholder="Tulis catatan…">' + esc(sv('note/' + key) || '') + '</textarea></div></div>';
-    var done = !!sv('done/' + key);
-    h += '<div class="grid2"><a class="btn" target="_blank" rel="noopener" href="' + (prev && prev.lat ? 'https://www.google.com/maps/dir/?api=1&origin=' + prev.lat + ',' + prev.lng + '&destination=' + p.lat + ',' + p.lng + '&travelmode=transit' : 'https://www.google.com/maps/search/?api=1&query=' + p.lat + ',' + p.lng) + '">Buka Maps</a>' +
-      '<button class="btn ' + (done ? '' : 'ok') + '" data-act="done" data-key="' + esc(key) + '">' + (done ? 'Batalkan selesai' : 'Tandai selesai') + '</button></div>' +
-      '<a class="btn pri" href="#budget/new/' + encodeURIComponent(key) + '">+ Catat pengeluaran untuk kegiatan ini</a></div>';
-    return h;
+      '<label class="add"><b>+</b>Upload foto<input type="file" accept="image/*" hidden data-act="addphoto" data-key="' + esc(key) + '"></label></div><p class="small" style="margin:0">Tersimpan di HP (bisa dibuka tanpa sinyal), lalu dikirim ke Drive dan HP lain saat ada sinyal.</p></div>';
+    var c = p.planc || [0, 0, 0], ex = expFor(key), act = ex.reduce(function (s, x) { return s + (x.yen || 0); }, 0);
+    h += '<div class="card"><p class="slbl" style="color:var(--muted)">CATATAN SAYA</p><textarea data-act="note" data-key="' + esc(key) + '" placeholder="Tulis catatan… (tersinkron ke semua HP)">' + esc(sv('note/' + key) || '') + '</textarea></div>';
+    h += '<div class="card" style="gap:0"><div class="kv"><span class="k">Biaya plan</span><span class="v num">Transport ' + yen(c[0]) + ' · tiket ' + yen(c[1]) + ' · makan ' + yen(c[2]) + ' <span class="small">(keluarga, ESTIMASI)</span>' + ((D.t.plannote || {})[p.n] ? '<br><span class="small">' + esc(hotelize(D.t.plannote[p.n])) + '</span>' : '') + '</span></div>' +
+      '<div class="kv"><span class="k">Aktual</span><span class="v num">' + (ex.length ? yen(act) + ' · ' + rp(act * D.fx) + ' · ' + ex.length + ' transaksi' + (ex.some(function (x) { return x.pending; }) ? ' (sebagian menunggu sinyal)' : '') : '<span class="small">Belum dicatat</span>') + '</span></div></div>';
+    h += '<a class="btn pri" href="#budget/new/' + encodeURIComponent(key) + '">' + ic('wallet') + ' Catat pengeluaran</a>';
+    h += '<div class="btnrow">' + (pv ? '<button class="btn" data-act="detail" data-key="' + esc(pv.key) + '" style="justify-content:flex-start;text-align:left;font-size:12.5px">' + ic('left') + '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(hotelize(pv.n)) + '</span></button>' : '<span></span>') +
+      (nx ? '<button class="btn" data-act="detail" data-key="' + esc(nx.key) + '" style="justify-content:flex-end;text-align:right;font-size:12.5px"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(hotelize(nx.n)) + '</span>' + ic('right') + '</button>' : '<span></span>') + '</div>';
+    return h + '</div>';
+  }
+  function openDetail(key) {
+    var m = $('#modal'), old = $('.sheet', m), keepTop = old && old.getAttribute('data-key') === key ? old.scrollTop : 0;
+    sheet(detailHTML(key), null, true, 'dsheet');
+    var s = $('.sheet', m); s.setAttribute('data-key', key); s.scrollTop = keepTop;
+    paintThumbs();
   }
 
   /* ------------------------------------------------------------ Peta */
+  var MZ = { z: 1, cx: 0.5, cy: 0.5, sel: -1, key: '' };
+  function durMin(p, prev) {
+    var dd = distM(prev, p);
+    if (dd != null && dd > 300000) { var dm = String(prev.n || '').match(/(\d\d):(\d\d)/); var tm = p.t ? toMin(p.t.slice(6)) : 0; if (dm && tm) { var x = tm - (+dm[1] * 60 + +dm[2]); if (x > 0 && x < 600) return x; } return Math.round(60 + dd / 1000 / 400 * 60); }
+    var srcs = [p.route, /^(\d|jalan kaki)/i.test(String(p.gwr || '')) ? p.gwr : '', (p.info || {}).r];
+    for (var i = 0; i < srcs.length; i++) {
+      var s = plain(String(srcs[i] || '')); if (!s) continue;
+      var m = 0, j = s.match(/(\d+(?:[.,]\d+)?)\s*jam/i), mm = s.match(/(\d+)(?:\s*[–-]\s*(\d+))?\s*(?:mnt|menit|min)\b/i);
+      if (j) m += parseFloat(j[1].replace(',', '.')) * 60;
+      if (mm) m += mm[2] ? (+mm[1] + +mm[2]) / 2 : +mm[1];
+      if (m > 0 && m < 600) return Math.round(m);
+    }
+    var d = distM(prev, p); if (d == null) return 0; var km = d / 1000;
+    return Math.round(km < 1.2 ? km / 4 * 60 : km < 30 ? 10 + km * 3 : 60 + km / 400 * 60);
+  }
+  function hm(min) { min = Math.round(min); var h = Math.floor(min / 60), m = min % 60; return h ? h + ' j' + (m ? ' ' + m + ' m' : '') : m + ' m'; }
+  function toMin(t) { return +t.slice(0, 2) * 60 + +t.slice(3, 5); }
+  function sunTimes(md, lat, lng) {
+    var y = 2027, mo = +md.slice(0, 2), d = +md.slice(3), yy = y, mm = mo; if (mm <= 2) { yy -= 1; mm += 12; }
+    var A = Math.floor(yy / 100), B = 2 - A + Math.floor(A / 4), J = Math.floor(365.25 * (yy + 4716)) + Math.floor(30.6001 * (mm + 1)) + d + B - 1524.5 - lng / 360;
+    var Dd = J - 2451545, g = (357.529 + 0.98560028 * Dd) % 360 * Math.PI / 180, q = (280.459 + 0.98564736 * Dd) % 360;
+    var L = (q + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) % 360 * Math.PI / 180, e = (23.439 - 0.00000036 * Dd) * Math.PI / 180;
+    var RA = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L)) * 180 / Math.PI / 15, decl = Math.asin(Math.sin(e) * Math.sin(L));
+    var EqT = q / 15 - ((RA % 24) + 24) % 24; EqT = ((EqT + 12) % 24 + 24) % 24 - 12;
+    var noon = 12 + 9 - lng / 15 - EqT, phi = lat * Math.PI / 180;
+    var T = function (a) { return Math.acos((-Math.sin(a * Math.PI / 180) - Math.sin(phi) * Math.sin(decl)) / (Math.cos(phi) * Math.cos(decl))) * 180 / Math.PI / 15; };
+    var asr = function () { var a = Math.atan(1 / (1 + Math.tan(Math.abs(phi - decl)))); return Math.acos((Math.sin(a) - Math.sin(phi) * Math.sin(decl)) / (Math.cos(phi) * Math.cos(decl))) * 180 / Math.PI / 15; };
+    var f = function (h) { var t = Math.round(h * 60); return ('0' + Math.floor(t / 60)).slice(-2) + ':' + ('0' + t % 60).slice(-2); };
+    return { Subuh: f(noon - T(20) + 2 / 60), Terbit: f(noon - T(0.833)), Zuhur: f(noon + 2 / 60), Asar: f(noon + asr() + 2 / 60), Magrib: f(noon + T(0.833) + 2 / 60), Isya: f(noon + T(18) + 2 / 60) };
+  }
+  function qibla(lat, lng) { var k = [21.4225 * Math.PI / 180, 39.8262 * Math.PI / 180], p = lat * Math.PI / 180, l = lng * Math.PI / 180; var b = Math.atan2(Math.sin(k[1] - l), Math.cos(p) * Math.tan(k[0]) - Math.sin(p) * Math.cos(k[1] - l)); return (b * 180 / Math.PI + 360) % 360; }
+  function anchorOf(md) { var a = D.t.days && D.t.days.anchor && D.t.days.anchor[md]; return a && D.t.anchors ? D.t.anchors[a] : null; }
+  function dayStats(md) {
+    var a = (D.days[md] || []).filter(function (p) { return p.lat; }), trav = 0;
+    a.forEach(function (p, i) { if (i) trav += durMin(p, a[i - 1]); });
+    var span = a.length > 1 ? toMin(a[a.length - 1].t.slice(6)) - toMin(a[0].t.slice(6)) : 0;
+    return { a: a, trav: trav, span: Math.max(span, 0), first: a[0] ? a[0].t.slice(6) : '', last: a.length ? a[a.length - 1].t.slice(6) : '' };
+  }
+  function nearest(list, p) { var best = null, bd = 1e12; list.forEach(function (x) { if (!x.lat) return; var d = distM(p, x); if (d < bd) { bd = d; best = x; } }); return best ? { x: best, d: bd } : null; }
   function vPeta(arg) {
     var nd = needData(); if (nd) return nd;
-    var today = tokyoMD().md, md = arg || (D.mds.indexOf(today) >= 0 ? today : D.mds[0]);
-    var pts = (D.days[md] || []).filter(function (p) { return p.lat; }), sup = UI.sup ? supRows(md).map(function (s) { return s.x; }).filter(function (x) { return x.lat; }) : [];
-    var all = pts.concat(sup), h = hdr('H' + (D.mds.indexOf(md) + 1) + ' · ' + mdLabel(md), 'Peta hari ini');
-    h += '<div class="chips scroll">' + D.mds.map(function (m, i) { return '<a class="chip" style="text-decoration:none;color:inherit" href="#peta/' + m + '" aria-pressed="' + (m === md) + '">H' + (i + 1) + '</a>'; }).join('') + '</div><div class="wrap">';
-    if (all.length) {
-      var la = all.map(function (p) { return p.lat; }), ln = all.map(function (p) { return p.lng; });
-      var a0 = Math.min.apply(null, la), a1 = Math.max.apply(null, la), b0 = Math.min.apply(null, ln), b1 = Math.max.apply(null, ln);
-      var W = 340, H = 240, pad = 24, kx = Math.cos((a0 + a1) / 2 * Math.PI / 180);
-      var sx = (b1 - b0) * kx || 0.01, sy = (a1 - a0) || 0.01, s = Math.min((W - 2 * pad) / sx, (H - 2 * pad) / sy);
-      var X = function (p) { return pad + ((p.lng - b0) * kx) * s + ((W - 2 * pad) - sx * s) / 2; }, Y = function (p) { return H - pad - (p.lat - a0) * s - ((H - 2 * pad) - sy * s) / 2; };
-      var svg = '<svg class="map" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Sebaran titik hari ini">';
-      if (pts.length > 1) svg += '<polyline fill="none" stroke="#9AA6BC" stroke-width="1.5" stroke-dasharray="4 3" points="' + pts.map(function (p) { return X(p).toFixed(1) + ',' + Y(p).toFixed(1); }).join(' ') + '"/>';
-      sup.forEach(function (x) { svg += '<rect x="' + (X(x) - 4) + '" y="' + (Y(x) - 4) + '" width="8" height="8" rx="2" fill="' + (/Toilet|WC/i.test(x.n) ? '#1F5C99' : '#2E7D5B') + '"/>'; });
-      pts.forEach(function (p, i) { svg += '<circle cx="' + X(p).toFixed(1) + '" cy="' + Y(p).toFixed(1) + '" r="11" fill="' + (sv('done/' + p.key) ? '#2E7D5B' : '#253A66') + '" stroke="#fff" stroke-width="2"/><text x="' + X(p).toFixed(1) + '" y="' + (Y(p) + 4).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">' + (i + 1) + '</text>'; });
-      h += '<div class="card">' + svg + '</svg><p class="small" style="margin:0">Skema posisi (bukan peta jalan). Navigasi lewat tombol Rute di Google Maps; unduh peta offline kota di Google Maps sebelum berangkat.</p></div>';
+    var today = tokyoMD().md, inTrip = D.mds.indexOf(today) >= 0, scope = arg === 'semua' ? 'all' : 'today';
+    var md = arg && arg !== 'semua' ? arg : (inTrip ? today : D.mds[0]);
+    var mk = scope + md; if (MZ.key !== mk) { MZ = { z: 1, cx: 0.5, cy: 0.5, sel: -1, key: mk }; }
+    var pins = [], fac = [], hotelPin = null, far = [];
+    if (scope === 'today') {
+      var st = dayStats(md);
+      pins = st.a.map(function (p, i) { return { lat: p.lat, lng: p.lng, lbl: String(i + 1), p: p, col: sv('done/' + p.key) ? 'var(--ok)' : 'var(--pri)' }; });
+      if (UI.sup) supRows(md).forEach(function (s) { if (s.x.lat) fac.push({ lat: s.x.lat, lng: s.x.lng, kind: s.kind, x: s.x }); });
+      var an = anchorOf(md); if (an && an.lat) hotelPin = { lat: an.lat, lng: an.lng, name: (hotelOfDay(md) || an).name };
+    } else {
+      D.mds.forEach(function (m) { var a = (D.days[m] || []).filter(function (p) { return p.lat; }); if (!a.length) return; var la = 0, ln = 0; a.forEach(function (p) { la += p.lat; ln += p.lng; }); pins.push({ lat: la / a.length, lng: ln / a.length, lbl: String(dayNo(m)), md: m, col: a.every(function (p) { return sv('done/' + p.key); }) ? 'var(--ok)' : m === today ? 'var(--pri)' : 'var(--navy)' }); });
     }
-    h += '<div class="card" style="gap:0">' + pts.map(function (p, i) {
-      var prev = i > 0 ? pts[i - 1] : null;
-      var url = prev ? 'https://www.google.com/maps/dir/?api=1&origin=' + prev.lat + ',' + prev.lng + '&destination=' + p.lat + ',' + p.lng + '&travelmode=transit' : 'https://www.google.com/maps/search/?api=1&query=' + p.lat + ',' + p.lng;
-      return '<div class="row"><span class="t">' + (i + 1) + '</span><a class="c" href="#detail/' + encodeURIComponent(p.key) + '" style="text-decoration:none;color:inherit"><span class="n">' + esc(hotelize(p.n)) + '</span><span class="s">' + esc(p.t.slice(6)) + (prev ? ' · ' + distTxt(prev, p) : ' · titik awal hari') + '</span></a><a class="btn" style="min-height:40px" target="_blank" rel="noopener" href="' + url + '">Rute</a></div>';
-    }).join('') + (pts.length ? '' : '<div class="empty">Tidak ada titik berkoordinat di hari ini.</div>') + '</div></div>';
-    return h;
+    pins.forEach(function (p, i) { if (i) { var d = distM(pins[i - 1], p); if (d > 300000) far.push([pins[i - 1], p, d]); } });
+    var all = pins.concat(fac).concat(hotelPin ? [hotelPin] : []);
+    var hdrT = scope === 'today' ? 'H' + dayNo(md) + ' · ' + mdLabel(md) + (md === today ? ' · hari ini' : inTrip ? '' : ' · hari pertama') : D.mds.length + ' hari · ' + pins.length + ' titik pusat harian';
+    var h = hdr(hdrT, 'Peta', '<div class="seg"><button data-act="goto" data-v="#peta" aria-pressed="' + (scope === 'today') + '">Hari ini</button><button data-act="goto" data-v="#peta/semua" aria-pressed="' + (scope === 'all') + '">Semua</button></div>');
+    // estimasi waktu
+    var boxes;
+    if (scope === 'today') {
+      var s1 = dayStats(md), an2 = anchorOf(md) || s1.a[0] || { lat: 35.7, lng: 139.8 }, sun = sunTimes(md, an2.lat, an2.lng);
+      boxes = [[s1.first ? s1.first + '–' + s1.last : '—', 'jam kegiatan'], [hm(s1.trav), 'di perjalanan'], [hm(Math.max(0, s1.span - s1.trav)), 'di lokasi'], [sun.Terbit + '–' + sun.Magrib, 'terang']];
+    } else {
+      var tt = 0, tl = 0, nn = 0; D.mds.forEach(function (m) { var s2 = dayStats(m); if (!s2.a.length) return; nn++; tt += s2.trav; tl += Math.max(0, s2.span - s2.trav); });
+      boxes = [[D.mds.length + ' hari', mdLabel(D.mds[0]).slice(4) + ' – ' + mdLabel(D.mds[D.mds.length - 1]).slice(4)], [hm(tt), 'total perjalanan'], [hm(nn ? tl / nn : 0), 'rata-rata di lokasi/hari'], [hm(nn ? tt / nn : 0), 'rata-rata perjalanan/hari']];
+    }
+    h += '<div class="stats4">' + boxes.map(function (b) { return '<div><b>' + esc(b[0]) + '</b><span class="l">' + esc(b[1]) + '</span></div>'; }).join('') + '</div>' +
+      '<p class="small" style="margin:6px 16px 0">ESTIMASI: durasi dari teks rute artifact; kalau kosong, dari jarak garis lurus.</p><div class="wrap">';
+    if (!all.length) return h + '<div class="empty">Tidak ada titik berkoordinat.</div></div>';
+    // proyeksi
+    var la = all.map(function (p) { return p.lat; }), ln = all.map(function (p) { return p.lng; });
+    var a0 = Math.min.apply(null, la), a1 = Math.max.apply(null, la), b0 = Math.min.apply(null, ln), b1 = Math.max.apply(null, ln);
+    var W = Math.min(window.innerWidth || 380, 560) - 28, H = 330, kx = Math.cos((a0 + a1) / 2 * Math.PI / 180);
+    var sx = Math.max((b1 - b0) * kx, 0.002), sy = Math.max(a1 - a0, 0.002), pad = 0.1;
+    var sc = Math.min(W * (1 - 2 * pad) / sx, H * (1 - 2 * pad) / sy);
+    var bx = function (p) { return (W / 2 + ((p.lng - (b0 + b1) / 2) * kx) * sc) / W; }, by = function (p) { return (H / 2 - (p.lat - (a0 + a1) / 2) * sc) / H; };
+    var X = function (p) { return ((bx(p) - MZ.cx) * MZ.z + 0.5) * 100; }, Y = function (p) { return ((by(p) - MZ.cy) * MZ.z + 0.5) * 100; };
+    var widthM = W / sc / kx * 111320 / MZ.z * kx, nice = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000].filter(function (v) { return v <= widthM * 0.3; }).pop() || 20;
+    var svg = '<svg class="route" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">';
+    if (hotelPin && pins.length) svg += '<line x1="' + X(hotelPin) + '" y1="' + Y(hotelPin) + '" x2="' + X(pins[0]) + '" y2="' + Y(pins[0]) + '" stroke="#8E9AAD" stroke-width="1.5" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>';
+    pins.forEach(function (p, i) { if (!i) return; var q = pins[i - 1], isFar = distM(q, p) > 300000; svg += '<line x1="' + X(q) + '" y1="' + Y(q) + '" x2="' + X(p) + '" y2="' + Y(p) + '" stroke="' + (isFar ? '#E0A040' : '#0069FF') + '" stroke-opacity=".7" stroke-width="' + (isFar ? 2 : 3) + '"' + (isFar ? ' stroke-dasharray="6 6"' : '') + ' vector-effect="non-scaling-stroke"/>'; });
+    svg += '</svg>';
+    var nextI = -1; if (scope === 'today') pins.some(function (p, i) { if (!sv('done/' + p.p.key)) { nextI = i; return true; } });
+    var sel = MZ.sel >= 0 ? pins[MZ.sel] : null;
+    var mp = '<div class="card" style="padding:0;gap:0;overflow:hidden"><div class="mapbox" id="mapbox">' + svg +
+      fac.map(function (f) { return '<a class="fpin" style="left:' + X(f) + '%;top:' + Y(f) + '%;background:' + (f.kind === 'wc' ? 'var(--wc)' : 'var(--mus)') + '" target="_blank" rel="noopener" href="' + gmap(f.x.q || f.x.n) + '" aria-label="' + esc(f.x.n) + '">' + (f.kind === 'wc' ? 'WC' : 'S') + '</a>'; }).join('') +
+      (hotelPin ? '<span class="hpin" style="left:calc(' + X(hotelPin) + '% + 12px);top:calc(' + Y(hotelPin) + '% - 12px)" title="' + esc(hotelPin.name) + '">' + ic('bed', 16) + '</span>' : '') +
+      pins.map(function (p, i) { var s2 = MZ.sel === i, sz = s2 ? 38 : 30; return '<button class="pin' + (i === nextI ? ' pulse' : '') + '" data-act="msel" data-i="' + i + '" style="left:' + X(p) + '%;top:' + Y(p) + '%;width:' + sz + 'px;height:' + sz + 'px;background:' + (s2 ? 'var(--navy)' : p.col) + ';z-index:' + (s2 ? 8 : 5) + '" aria-label="Titik ' + p.lbl + '">' + p.lbl + '</button>'; }).join('') +
+      (sel ? '<span class="bubble" style="left:' + X(sel) + '%;top:' + Y(sel) + '%">' + esc(sel.p ? hotelize(sel.p.n) : 'H' + sel.lbl + ' · ' + mdLabel(sel.md)) + '</span>' : '') +
+      '<span class="zlbl">' + (MZ.z === 1 ? 'Semua titik' : MZ.z + '×') + '</span>' +
+      '<div class="zoom"><button data-act="mz" data-v="+" aria-label="Perbesar">' + ic('plus', 20) + '</button><button data-act="mz" data-v="-" aria-label="Perkecil">' + ic('minus', 20) + '</button><button data-act="mz" data-v="0" aria-label="Tampilkan semua" style="border-bottom:0">' + ic('reset', 18) + '</button></div>' +
+      '<div class="scale"><i style="width:' + (nice / widthM * W).toFixed(0) + 'px"></i>' + kmTxt(nice) + '</div></div>' +
+      '<div class="layers"><span class="kchip" style="background:var(--prisoft);color:var(--pri)"><i style="background:var(--pri);border-radius:50%"></i>' + (scope === 'today' ? 'Kegiatan' : 'Pusat hari') + '</span>' +
+      (scope === 'today' ? '<button class="kchip" data-act="sup" aria-pressed="' + !!UI.sup + '"><i style="background:var(--wc)"></i>WC · <i style="background:var(--mus)"></i>Salat</button>' + (hotelPin ? '<span class="kchip"><i style="background:var(--navy)"></i>Hotel</span>' : '') : '') + '</div>' +
+      (far.length ? '<div class="farbox">' + ic('alert', 16) + '<span>' + far.map(function (f) { return '<b>' + esc(f[0].p ? hotelize(f[0].p.n) : 'H' + f[0].lbl) + ' → ' + esc(f[1].p ? hotelize(f[1].p.n) : 'H' + f[1].lbl) + '</b> ± ' + kmTxt(f[2]); }).join('; ') + ' (pesawat/shinkansen, garis putus-putus, tidak sesuai skala jalan).</span></div>' : '') + '</div>';
+    h += mp;
+    if (sel) {
+      if (sel.p) {
+        var p = sel.p, prv = MZ.sel > 0 ? pins[MZ.sel - 1].p : null, nw = nearest(D.t.wc || [], p), nm = nearest(D.t.mus || [], p), an3 = anchorOf(p.t.slice(0, 5));
+        h += '<div class="card"><p class="slbl" style="color:var(--pri)">TITIK ' + sel.lbl + ' · ' + esc(p.t.slice(6)) + '</p><p class="ti" style="margin:0">' + esc(hotelize(p.n)) + '</p>' +
+          (prv ? '<p class="small" style="margin:0">± ' + kmTxt(distM(prv, p)) + ' dari titik ' + MZ.sel + ' · ± ' + hm(durMin(p, prv)) + ' perjalanan (ESTIMASI)</p>' : '') +
+          [[nw, 'WC', 'var(--wc)', 'Toilet terdekat'], [nm, 'S', 'var(--mus)', 'Musala terdekat']].filter(function (x) { return x[0]; }).map(function (x) { return '<a class="near" style="text-decoration:none;color:inherit" target="_blank" rel="noopener" href="' + gmap(x[0].x.q || x[0].x.n) + '"><span class="sq" style="background:' + x[2] + '">' + x[1] + '</span><span style="flex:1;min-width:0"><span class="small" style="display:block">' + x[3] + '</span><span style="display:block;font-weight:600;color:var(--h);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(hotelize(x[0].x.n)) + '</span></span><b>' + kmTxt(x[0].d) + '</b></a>'; }).join('') +
+          (an3 && an3.lat ? '<div class="near"><span class="sq" style="background:var(--navy)">' + ic('bed', 14) + '</span><span style="flex:1;min-width:0"><span class="small" style="display:block">Ke hotel</span><span style="display:block;font-weight:600;color:var(--h)">' + esc((hotelOfDay(p.t.slice(0, 5)) || an3).name) + '</span></span><b>' + kmTxt(distM(p, an3)) + '</b></div>' : '') +
+          '<div class="btnrow"><a class="btn pri" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=' + p.lat + ',' + p.lng + '&travelmode=transit">' + ic('nav') + ' Arahkan ke sini</a><button class="btn" data-act="detail" data-key="' + esc(p.key) + '">Detail</button></div></div>';
+      } else {
+        h += '<div class="card"><p class="slbl" style="color:var(--pri)">H' + sel.lbl + ' · ' + esc(mdLabel(sel.md)) + '</p><p class="sub" style="margin:0">' + esc(hotelize((D.t.days.sub || {})[sel.md] || '')) + '</p><a class="btn" href="#peta/' + sel.md + '">Buka peta hari ini</a></div>';
+      }
+    }
+    // daftar rute
+    h += '<div class="card" style="gap:8px;background:transparent;padding:0;box-shadow:none"><p class="slbl" style="color:var(--muted);margin:4px 2px">' + (scope === 'today' ? 'URUTAN RUTE' : 'PER HARI') + '</p>' + pins.map(function (p, i) {
+      var q = i ? pins[i - 1] : null, d2 = q ? distM(q, p) : null;
+      return '<button class="leg' + (MZ.sel === i ? ' sel' : '') + '" data-act="msel" data-i="' + i + '"><span class="no" style="background:' + p.col + '">' + p.lbl + '</span><span style="flex:1;min-width:0"><span style="display:block;font-weight:600;font-size:14px;color:var(--h);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(p.p ? hotelize(p.p.n) : mdLabel(p.md)) + '</span><span class="small" style="display:block">' + (p.p ? esc(p.p.t.slice(6)) + (q ? ' · ± ' + kmTxt(d2) + ' · ± ' + hm(durMin(p.p, q.p)) : ' · titik awal') : esc(hotelize((D.t.days.sub || {})[p.md] || '')).slice(0, 70)) + '</span></span></button>';
+    }).join('') + '</div>';
+    if (scope === 'today' && pins.length > 1) {
+      var o = pins[0], dst = pins[pins.length - 1], wp = pins.slice(1, -1).slice(0, 8).map(function (x) { return x.lat + ',' + x.lng; }).join('|');
+      h += '<a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&origin=' + o.lat + ',' + o.lng + '&destination=' + dst.lat + ',' + dst.lng + (wp ? '&waypoints=' + encodeURIComponent(wp) : '') + '&travelmode=transit">' + ic('map') + ' Semua titik di Google Maps</a>';
+    }
+    h += '<p class="small" style="text-align:center;margin:4px 0 0">Skema posisi, bukan peta jalan. Unduh peta offline kota di Google Maps sebelum berangkat.</p>';
+    return h + '</div>';
   }
 
   /* ------------------------------------------------------------ Booking */
@@ -410,21 +580,22 @@
   }
 
   /* ------------------------------------------------------------ Budget */
-  function planTotals() {
+  function planTotals(md) {
     var t = { Hotel: 0, 'Tiket & atraksi': 0, Makan: 0, Transport: 0, Pesawat: 0 };
     D.pts.forEach(function (p) {
-      if (!p.t || p.k !== 'it' || !p.planc) return;
+      if (!p.t || p.k !== 'it' || !p.planc || (md && p.t.slice(0, 5) !== md)) return;
       if (/\((H0\d)\)\s*$/.test(p.n)) { t.Hotel += (+p.planc[0] || 0) + (+p.planc[1] || 0) + (+p.planc[2] || 0); return; }
       t.Transport += +p.planc[0] || 0; t['Tiket & atraksi'] += +p.planc[1] || 0; t.Makan += +p.planc[2] || 0;
     });
+    if (md) return t;
     (D.t.fixed || []).forEach(function (f) { t.Hotel += +f[2] || 0; });
     ((D.t.bookings && D.t.bookings.anc) || []).forEach(function (a) { if (a.title.indexOf('✈') < 0) return; a.fields.forEach(function (f) { var m = f[0] === 'Biaya' && f[1].match(/≈\s*¥([\d.]+)/); if (m) t.Pesawat += +m[1].replace(/\./g, ''); }); });
     return t;
   }
   function allExpenses() {
     var rows = SEXP.map(function (x) { return { id: x.appId || '', tanggal: x.tanggal, item: x.item, kategori: x.kategori, yen: x.yen, target: x.target, bayar: x.bayar, catatan: x.catatan, key: x.key, sumber: x.sumber }; });
-    EXP.forEach(function (e) { if (!rows.some(function (r) { return r.id && r.id === e.id; })) rows.push({ id: e.id, tanggal: e.tanggal, item: e.item, kategori: e.kategori, yen: e.currency === 'IDR' ? e.nominal / D.fx : e.nominal, target: true, bayar: ({ cash: 'Tunai', cc: 'Kartu kredit', debit: 'Debit', ic: 'Suica/IC', qr: 'QR' })[e.bayar], catatan: e.catatan, key: e.key, sumber: 'App', pending: !e.synced }); });
-    rows.forEach(function (r) { if (r.bayar === 'Kartu kredit/debit') r.bayar = /\[Debit\]/.test(r.catatan) ? 'Debit' : 'Kartu kredit'; r.catatan = String(r.catatan || '').replace(/\[(CC|Debit)\]\s*/, ''); var m = r.catatan.match(/\[kat:([^\]]+)\]/); if (m) { r.kategori = m[1]; r.catatan = r.catatan.replace(m[0], '').trim(); } if (KAT_OLD[r.kategori]) r.kategori = KAT_OLD[r.kategori]; if (KAT.indexOf(r.kategori) < 0) r.kategori = 'Lain-lain'; });
+    EXP.forEach(function (e) { if (!rows.some(function (r) { return r.id && r.id === e.id; })) rows.push({ id: e.id, tanggal: e.tanggal, item: e.item, kategori: e.kategori, yen: e.currency === 'IDR' ? e.nominal / D.fx : e.nominal, target: true, bayar: ({ cash: 'Cash/Suica/IC', cc: 'Kartu kredit', debit: 'Debit', ic: 'Cash/Suica/IC', qr: 'Cash/Suica/IC' })[e.bayar], catatan: e.catatan, key: e.key, sumber: 'App', pending: !e.synced }); });
+    rows.forEach(function (r) { if (r.bayar === 'Kartu kredit/debit') r.bayar = /\[Debit\]/.test(r.catatan) ? 'Debit' : 'Kartu kredit'; if (/^(Tunai|Cash|Suica\/IC|Suica|IC|QR)$/i.test(r.bayar || '')) r.bayar = 'Cash/Suica/IC'; r.catatan = String(r.catatan || '').replace(/\[(CC|Debit)\]\s*/, ''); var m = r.catatan.match(/\[kat:([^\]]+)\]/); if (m) { r.kategori = m[1]; r.catatan = r.catatan.replace(m[0], '').trim(); } if (KAT_OLD[r.kategori]) r.kategori = KAT_OLD[r.kategori]; if (KAT.indexOf(r.kategori) < 0) r.kategori = 'Lain-lain'; });
     return rows;
   }
   function rpBig(y) { return rp((y || 0) * D.fx); }
@@ -459,14 +630,16 @@
   }
   function vBudget() {
     var nd = needData(); if (nd) return nd;
-    var plan = planTotals(), ex = allExpenses().filter(function (r) { return r.target !== false; });
+    var per = UI.bper === 'today' ? 'today' : 'trip', tk = tokyoMD(), tmd = D.mds.indexOf(tk.md) >= 0 ? tk.md : D.mds[0];
+    var plan = planTotals(per === 'today' ? tmd : null), ex = allExpenses().filter(function (r) { return r.target !== false && (per === 'trip' || r.tanggal === '2027-' + tmd); });
     var tp = 0; Object.keys(plan).forEach(function (k) { tp += plan[k]; });
-    var ta = ex.reduce(function (s, r) { return s + (r.yen || 0); }, 0), target = 1000000, kont = 0.1;
+    var ta = ex.reduce(function (s, r) { return s + (r.yen || 0); }, 0), target = per === 'today' ? Math.round(1000000 / D.mds.length) : 1000000, kont = 0.1;
     var byK = {}; ex.forEach(function (r) { byK[r.kategori] = (byK[r.kategori] || 0) + r.yen; });
     var mode = UI.pie || (ta > 0 ? 'aktual' : 'plan'), src = mode === 'plan' ? plan : byK;
     var cats = KAT.concat(byK['Lain-lain'] ? ['Lain-lain'] : []), vals = cats.map(function (k) { return [k, src[k] || 0]; }), vt = 0; vals.forEach(function (v) { vt += v[1]; });
     var h = hdr('Budget keluarga · kurs Rp' + String(D.fx).replace('.', ',') + '/¥', 'Budget') + '<div class="wrap">';
-    h += '<div class="card"><p class="lbl">Ringkasan</p><div class="grid2"><div><p class="sub">Plan (ESTIMASI)</p><p class="big num">' + rpJt(tp) + '</p><p class="small num">' + rpBig(tp) + ' · ' + yen(tp) + '</p></div><div><p class="sub">Aktual</p><p class="big num">' + rpJt(ta) + '</p><p class="small num">' + rpBig(ta) + ' · ' + yen(ta) + '</p></div></div>' +
+    h += '<div class="tbar" style="padding:0"><div class="seg"><button data-act="bper" data-v="trip" aria-pressed="' + (per === 'trip') + '">Seluruh trip</button><button data-act="bper" data-v="today" aria-pressed="' + (per === 'today') + '">Hari ini · H' + dayNo(tmd) + '</button></div></div>';
+    h += '<div class="card"><p class="lbl">Ringkasan' + (per === 'today' ? ' · ' + esc(mdLabel(tmd)) + ' (target = rata-rata harian)' : '') + '</p><div class="grid2"><div><p class="sub">Plan (ESTIMASI)</p><p class="big num">' + rpJt(tp) + '</p><p class="small num">' + rpBig(tp) + ' · ' + yen(tp) + '</p></div><div><p class="sub">Aktual</p><p class="big num">' + rpJt(ta) + '</p><p class="small num">' + rpBig(ta) + ' · ' + yen(ta) + '</p></div></div>' +
       '<div class="bar"><i class="' + (ta > target ? 'over' : '') + '" style="width:' + Math.min(100, ta / target * 100).toFixed(1) + '%"></i></div>' +
       '<p class="sub num">Target ' + rpBig(target) + ' (' + yen(target) + ') · plan + kontingensi 10% = ' + rpBig(tp * (1 + kont)) + ' · sisa target ' + rpBig(target - ta) + '</p>' +
       '<p class="small">Plan = biaya per kegiatan dari artifact + hotel + pesawat domestik. Tiket pesawat Indonesia di luar target.</p></div>';
@@ -522,51 +695,275 @@
     try { var r = expr(); return isFinite(r) ? Math.max(0, Math.round(r)) : 0; } catch (x) { return 0; }
   }
 
-  /* ------------------------------------------------------------ Lainnya */
-  function vLainnya(sub) {
-    var nd = needData(); if (nd && sub !== 'sinkron') return nd;
-    var L = D ? (D.t.lainnya || {}) : {};
-    if (sub === 'konten') {
-      var ide = L.ideas || [];
-      return hdr('', 'Ide Reels & Shorts', '', ['#lainnya', 'Lainnya']) + '<div class="wrap">' + ['Tips', 'Hook keluarga'].map(function (kind) {
-        return '<p class="lbl" style="margin:4px 2px 0">' + (kind === 'Tips' ? 'Tips & trick (sesuai itinerary)' : 'Hook keluarga (potensi viral)') + '</p>' + ide.filter(function (x) { return x.kind === kind; }).map(function (x) {
-          return '<div class="card"><span class="small">' + esc(x.day) + '</span><p class="ti">' + esc(x.title) + '</p><p style="margin:0;font-weight:600;color:#C8452D">Hook: “' + esc(x.hook) + '”</p><p class="sub">' + esc(x.how) + '</p></div>';
-        }).join('');
-      }).join('') + '</div>';
-    }
-    if (sub === 'vlog') return hdr('', 'Video panjang', '', ['#lainnya', 'Lainnya']) + '<div class="wrap">' + (L.vlogs || []).map(function (x) { return '<div class="card"><span class="st" style="align-self:flex-start">' + esc(x.fmt) + '</span><p class="ti">' + esc(x.title) + '</p><p class="sub">' + esc(x.outline) + '</p><p style="margin:0;font-size:13px;font-weight:600;color:var(--ok)">Ambil footage: ' + esc(x.footage) + '</p></div>'; }).join('') + '</div>';
-    if (sub === 'foto') return hdr('', 'Foto Fujifilm X-T30 III', '', ['#lainnya', 'Lainnya']) + '<div class="wrap">' + (L.shot_rule ? '<div class="note"><b>Aturan musim dingin.</b> ' + esc(L.shot_rule) + '</div>' : '') + (L.shots || []).map(function (x) { return '<div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><span class="small">' + esc(x.day) + '</span><span class="st no">' + esc(x.sim) + '</span></div><p class="ti">' + esc(x.spot) + '</p><p style="margin:0;font-size:13px;font-weight:600">' + esc(x.setting) + '</p><p class="sub">' + esc(x.tip) + '</p></div>'; }).join('') + '</div>';
-    if (sub === 'frasa') return hdr('', 'Frasa penting', '<span class="meta">Ketuk frasa untuk ditampilkan besar ke petugas</span>', ['#lainnya', 'Lainnya']) + '<div class="wrap">' + (L.phrases || []).map(function (g, gi) {
-      return '<div class="card" style="gap:0"><p class="lbl">' + esc(g.cat) + '</p>' + g.items.map(function (x, i) { return '<button class="row" style="background:none;border:0;border-top:1px solid #EEF1F6;text-align:left;width:100%" data-act="phrase" data-g="' + gi + '" data-i="' + i + '"><span class="c"><span class="n">' + esc(x.id) + '</span><span class="s" lang="ja" style="color:var(--ink);font-size:15px">' + esc(x.jp) + '</span><span class="s">' + esc(x.ro) + '</span></span></button>'; }).join('') + '</div>';
-    }).join('') + '<div class="card"><p class="lbl">Darurat</p><div class="grid2"><a class="btn bad" href="tel:110">Polisi 110</a><a class="btn bad" href="tel:119">Ambulans 119</a></div></div></div>';
-    if (sub === 'sinkron') return vSinkron();
-    var tile = function (href, title, desc, col, ic) { return '<a class="card tile" href="' + href + '"><span class="sq" style="background:' + col + '">' + ic + '</span><span style="flex:1"><span class="ti" style="display:block">' + esc(title) + '</span><span class="sub" style="display:block">' + esc(desc) + '</span></span>' + '</a>'; };
-    return hdr('Japan Winter 2027', 'Lainnya') + '<div class="wrap">' +
-      tile('#lainnya/konten', 'Ide Reels & Shorts', 'Tips sesuai itinerary dan hook keluarga', '#C8452D', '▶') +
-      tile('#lainnya/vlog', 'Video panjang', 'Ide YouTube dan IG vlog', '#253A66', '◼') +
-      tile('#lainnya/foto', 'Foto X-T30 III', 'Film simulation dan shot list per spot', '#8A4B0F', '◎') +
-      tile('#lainnya/frasa', 'Frasa penting', 'Dari artifact, per kategori', '#2E7D5B', 'あ') +
-      tile('#lainnya/sinkron', 'Sinkron & pengaturan', pending() + ' perubahan menunggu · ' + dev.name, '#566074', '⟳') + '</div>';
+  /* ------------------------------------------------------------ Lainnya: papan ide (tambah / edit / hapus, sinkron per item) */
+  function Lx() { return (D && D.t.lainnya) || {}; }
+  function svKeys(prefix) {
+    var o = {}; Object.keys(S.items || {}).forEach(function (p) { if (p.indexOf(prefix) === 0) o[p] = 1; });
+    Q.forEach(function (q) { if (q.type === 'state' && q.path.indexOf(prefix) === 0) o[q.path] = 1; });
+    return Object.keys(o);
   }
+  function dayLbl(d) { return d && /^\d\d-\d\d$/.test(d) && D.mds.indexOf(d) >= 0 ? 'H' + dayNo(d) + ' · ' + mdLabel(d) : (d || 'Umum'); }
+  function refLinks(x, q) {
+    var own = String(x.refs || '').split(/\n+/).map(function (s) { return s.trim(); }).filter(function (s) { return /^https:\/\//.test(s); });
+    var h = own.map(function (u) { var host = u.replace(/^https:\/\/(www\.)?/, '').split('/')[0]; return '<a class="reflink" target="_blank" rel="noopener" href="' + esc(u) + '">' + ic('link', 15) + '<span>' + esc(u.replace(/^https:\/\/(www\.)?/, '')) + '</span><small>' + esc(host) + '</small></a>'; }).join('');
+    h += '<a class="reflink" style="background:var(--bg);color:var(--ink)" target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=' + encodeURIComponent(q) + '">' + ic('link', 15) + '<span>Cari contoh di YouTube</span></a>' +
+      '<a class="reflink" style="background:var(--bg);color:var(--ink)" target="_blank" rel="noopener" href="https://www.tiktok.com/search?q=' + encodeURIComponent(q) + '">' + ic('link', 15) + '<span>Cari contoh di TikTok</span></a>';
+    return '<p class="slbl" style="color:var(--vio)">REFERENSI</p>' + h;
+  }
+  var LB = {
+    konten: { title: 'Ide Reels & Shorts', col: 'var(--bad)', soft: 'var(--badbg)', icon: 'image', desc: 'Tips sesuai itinerary dan hook keluarga',
+      src: function (L) { return L.ideas || []; }, kind: function (x) { return x.kind || 'Tips'; },
+      fields: [['day', 'Hari (MM-DD atau Umum)'], ['kind', 'Jenis (Tips / Hook keluarga)'], ['place', 'Tempat'], ['title', 'Judul'], ['hook', 'Hook (kalimat pembuka)', 1], ['how', 'Cara rekam', 1], ['refs', 'Link referensi, satu per baris (https://…)', 1]],
+      head: function (x) { return x.title; }, sub: function (x) { return (x.place ? x.place + ' · ' : '') + (x.kind || ''); },
+      body: function (x) { return (x.hook ? '<p class="bd" style="font-weight:600;color:var(--bad)">“' + esc(x.hook) + '”</p>' : '') + (x.how ? '<p class="bd">' + esc(x.how) + '</p>' : '') + refLinks(x, (x.title || '') + ' ' + (x.place || '') + ' japan'); } },
+    vlog: { title: 'Video panjang', col: 'var(--pri)', soft: 'var(--prisoft)', icon: 'image', desc: 'Ide YouTube dan vlog IG',
+      src: function (L) { return L.vlogs || []; }, kind: function (x) { return /YouTube/i.test(x.fmt || '') ? 'YouTube' : 'IG / lainnya'; },
+      fields: [['day', 'Hari (MM-DD atau Umum)'], ['fmt', 'Format'], ['title', 'Judul'], ['outline', 'Alur', 1], ['footage', 'Footage yang harus diambil', 1], ['refs', 'Link referensi, satu per baris (https://…)', 1]],
+      head: function (x) { return x.title; }, sub: function (x) { return x.fmt || ''; },
+      body: function (x) { return (x.outline ? '<p class="bd">' + esc(x.outline) + '</p>' : '') + (x.footage ? '<p class="bd" style="font-weight:600;color:var(--ok)">Ambil footage: ' + esc(x.footage) + '</p>' : '') + refLinks(x, (x.title || '') + ' family vlog'); } },
+    foto: { title: 'Foto X-T30 III', col: 'var(--brown)', soft: 'var(--warnbg)', icon: 'image', desc: 'Film simulation, setting, dan foto referensi',
+      src: function (L) { return L.shots || []; }, kind: function (x) { return x.sim || 'Lainnya'; },
+      fields: [['day', 'Hari (MM-DD atau Umum)'], ['spot', 'Spot'], ['sim', 'Film simulation'], ['look', 'Look'], ['setting', 'Setting kamera'], ['tip', 'Tips komposisi', 1]],
+      head: function (x) { return x.spot; }, sub: function (x) { return [x.sim, x.look].filter(Boolean).join(' · '); },
+      body: function (x, id) {
+        var ph = sv('photos/lib-foto-' + id) || [];
+        return (x.setting ? '<p class="bd" style="font-weight:600;font-family:var(--sg)">' + esc(x.setting) + '</p>' : '') + (x.tip ? '<p class="bd">' + esc(x.tip) + '</p>' : '') +
+          '<p class="slbl" style="color:var(--vio)">FOTO REFERENSI</p><div class="grid3">' + ph.map(function (f, i) { return '<button class="thumb" data-act="lphoto" data-id="' + esc(id) + '" data-i="' + i + '" data-lid="' + esc(f.lid || '') + '" data-rid="' + esc(f.rid || '') + '"><span>' + esc(f.name || 'Foto') + '</span></button>'; }).join('') +
+          '<label class="add"><b>+</b>Upload<input type="file" accept="image/*" hidden data-act="laddphoto" data-id="' + esc(id) + '"></label></div>';
+      } },
+    tips: { title: 'Tips & info grup FB', col: 'var(--ok)', soft: 'var(--okbg)', icon: 'info', desc: 'Dari artifact dan grup Backpacker International',
+      src: function (L) { var a = []; (L.tips || []).forEach(function (g) { g.items.forEach(function (x) { a.push({ day: 'Umum', from: 'Tips trip', g: g.g, t: x.t, src: x.src || '' }); }); }); (L.fb || []).forEach(function (g) { g.items.forEach(function (x) { a.push({ day: 'Umum', from: 'Grup FB', g: g.g, t: x.t, src: x.src || '', v: x.v || '' }); }); }); return a; },
+      kind: function (x) { return x.from || 'Tips trip'; }, nodays: true, group: 'g',
+      fields: [['from', 'Sumber (Tips trip / Grup FB)'], ['g', 'Kelompok'], ['t', 'Isi tips', 1], ['src', 'Sumber / tautan']],
+      head: function (x) { return x.t; }, sub: function (x) { return x.src || ''; }, long: true,
+      body: function (x) { return x.v ? '<span class="pill ' + (x.v === 'go' ? 'p-ok' : x.v === 'no' ? 'p-miss' : 'p-opt') + '" style="align-self:flex-start">' + (x.v === 'go' ? 'Sesuai rencana' : x.v === 'no' ? 'Tidak dipakai' : 'Pertimbangkan') + '</span>' : ''; } },
+    halal: { title: 'Halal & ibadah', col: 'var(--mus)', soft: 'var(--musbg)', icon: 'sun', desc: 'Makan halal per hari, musala, waktu salat, kiblat',
+      src: function (L) { return L.food || []; }, kind: function (x) { return x.alt ? 'Alternatif' : 'Utama'; },
+      fields: [['day', 'Hari (MM-DD)'], ['when', 'Jam'], ['n', 'Nama tempat'], ['note', 'Catatan', 1]],
+      head: function (x) { return x.n; }, sub: function (x) { return (x.when ? x.when + ' · ' : '') + (x.alt ? 'alternatif' : 'pilihan utama'); },
+      body: function (x) { return (x.note ? '<p class="bd">' + esc(hotelize(x.note)) + '</p>' : '') + '<a class="reflink" style="background:var(--musbg);color:var(--mus)" target="_blank" rel="noopener" href="' + gmap(x.n) + '">' + ic('pin', 15) + '<span>Buka di Google Maps</span></a>'; } },
+    toilet: { title: 'Toilet & tempat istirahat', col: 'var(--wc)', soft: 'var(--wcbg)', icon: 'pin', desc: 'Toilet di rute, rest area, tombol washlet',
+      src: function () { var a = []; (D.t.wc || []).forEach(function (x) { a.push({ day: x.t ? x.t.slice(0, 5) : 'Umum', kind: 'Toilet', t: x.t ? x.t.slice(6) : '', n: x.n, note: x.note || '', q: x.q || x.n }); }); Object.keys(D.t.rest || {}).forEach(function (md) { D.t.rest[md].forEach(function (r) { a.push({ day: md, kind: 'Istirahat', t: '', n: r[0], note: r[1], q: r[0] }); }); }); return a; },
+      kind: function (x) { return x.kind || 'Toilet'; },
+      fields: [['day', 'Hari (MM-DD)'], ['kind', 'Jenis (Toilet / Istirahat)'], ['t', 'Jam (opsional)'], ['n', 'Nama tempat'], ['note', 'Catatan', 1]],
+      head: function (x) { return x.n; }, sub: function (x) { return (x.t ? x.t + ' · ' : '') + x.kind; },
+      body: function (x) { return (x.note ? '<p class="bd">' + esc(hotelize(x.note)) + '</p>' : '') + '<a class="reflink" style="background:var(--wcbg);color:var(--wc)" target="_blank" rel="noopener" href="' + gmap(x.q || x.n) + '">' + ic('pin', 15) + '<span>Buka di Google Maps</span></a>'; } },
+    koper: { title: 'Koper & checklist', col: 'var(--vio)', soft: 'var(--viobg)', icon: 'check', desc: 'Posisi koper A/B/C per hari dan tugas',
+      src: function (L) { var a = [], td = (L.koper && L.koper.todo) || {}; Object.keys(td).sort().forEach(function (md) { td[md].forEach(function (t) { a.push({ day: md, t: t }); }); }); return a; },
+      kind: null, fields: [['day', 'Hari (MM-DD)'], ['t', 'Tugas', 1]],
+      head: function (x) { return hotelize(x.t); }, sub: function () { return ''; }, long: true, body: function () { return ''; } }
+  };
+  function lbItems(b) {
+    var def = LB[b], base = def.src(Lx()), out = [];
+    base.forEach(function (x, i) { var id = 'i' + i, e = sv('le/' + b + '/' + id); if (e && e.del) return; out.push({ id: id, x: e ? Object.assign({}, x, e) : x, base: true, edited: !!e }); });
+    svKeys('le/' + b + '/n').forEach(function (p) { var e = sv(p), id = p.split('/')[2]; if (e && !e.del) out.push({ id: id, x: e, base: false }); });
+    return out;
+  }
+  function lbFilter(b) { UI.lf = UI.lf || {}; return UI.lf[b] || (UI.lf[b] = { d: 'all', k: '' }); }
+  function ctxDay(b) { var F = lbFilter(b), t = tokyoMD().md; return /^\d\d-\d\d$/.test(F.d) ? F.d : (D.mds.indexOf(t) >= 0 ? t : D.mds[0]); }
+  function lbList(b) {
+    var def = LB[b], F = lbFilter(b), all = lbItems(b), today = tokyoMD().md, inTrip = D.mds.indexOf(today) >= 0;
+    var list = all.filter(function (it) {
+      var d = it.x.day || 'Umum';
+      if (F.d === 'today' && d !== (inTrip ? today : D.mds[0])) return false;
+      if (F.d === 'fav' && !sv('lf/' + b + '/' + it.id)) return false;
+      if (/^\d\d-\d\d$|^Umum$/.test(F.d) && d !== F.d) return false;
+      if (F.k && def.kind && def.kind(it.x) !== F.k) return false;
+      return true;
+    });
+    var dn = all.filter(function (it) { return sv('ld/' + b + '/' + it.id); }).length;
+    var h = hdr('', def.title, '<div style="display:flex;justify-content:space-between;font-size:12px;opacity:.85;margin-top:4px"><span>' + dn + ' dari ' + all.length + ' selesai</span><span>' + list.length + ' tampil</span></div><div class="hprog"><i style="width:' + (all.length ? dn / all.length * 100 : 0).toFixed(0) + '%"></i></div>', ['#lainnya', 'Lainnya']);
+    h += '<div class="wrap" style="gap:8px">';
+    if (b === 'halal') h += halalTop(ctxDay(b));
+    if (b === 'toilet') h += washletCard();
+    if (b === 'koper') h += koperTop(ctxDay(b));
+    if (b === 'foto' && Lx().shot_rule) h += '<div class="note"><b>Aturan musim dingin.</b> ' + esc(Lx().shot_rule) + '</div>';
+    if (!def.nodays) {
+      var ds = []; all.forEach(function (it) { var d = it.x.day || 'Umum'; if (ds.indexOf(d) < 0) ds.push(d); }); ds.sort();
+      var cnt = function (d) { return all.filter(function (it) { return (it.x.day || 'Umum') === d; }).length; };
+      h += '<div class="scx">' + [['all', 'Semua', all.length], ['today', 'Hari ini', ''], ['fav', '★ Favorit', all.filter(function (it) { return sv('lf/' + b + '/' + it.id); }).length]].concat(ds.map(function (d) { return [d, /^\d/.test(d) ? 'H' + dayNo(d) : d, cnt(d)]; })).map(function (c) {
+        return '<button class="dchip" data-act="lfd" data-b="' + b + '" data-v="' + esc(c[0]) + '" aria-pressed="' + (F.d === c[0]) + '">' + esc(c[1]) + (c[2] !== '' ? '<small>' + c[2] + '</small>' : '') + '</button>';
+      }).join('') + '</div>';
+    } else h += '<div class="scx">' + [['all', 'Semua'], ['fav', '★ Favorit']].map(function (c) { return '<button class="dchip" data-act="lfd" data-b="' + b + '" data-v="' + c[0] + '" aria-pressed="' + (F.d === c[0]) + '">' + c[1] + '</button>'; }).join('') + '</div>';
+    if (def.kind) {
+      var ks = []; all.forEach(function (it) { var k = def.kind(it.x); if (ks.indexOf(k) < 0) ks.push(k); });
+      if (ks.length > 1) h += '<div class="scx">' + [''].concat(ks).map(function (k) { var on = F.k === k; return '<button class="kc" data-act="lfk" data-b="' + b + '" data-v="' + esc(k) + '" style="' + (on ? 'background:' + def.col + ';color:#fff' : '') + '"><i style="background:' + (on ? '#fff' : def.col) + '"></i>' + esc(k || 'Semua jenis') + '</button>'; }).join('') + '</div>';
+    }
+    var ctxT = F.d === 'all' ? 'Semua hari' : F.d === 'today' ? 'Hari ini' : F.d === 'fav' ? 'Favorit' : dayLbl(F.d);
+    h += '<div class="ctx"><span><b>' + esc(ctxT) + '</b><small>' + list.length + ' item' + (F.k ? ' · ' + esc(F.k) : '') + '</small></span><button class="addbtn" data-act="ladd" data-b="' + b + '">' + ic('plus', 16) + 'Tambah</button></div>';
+    var lastG = null;
+    h += list.map(function (it) {
+      var g = def.group ? it.x[def.group] : null, gh = '';
+      if (g && g !== lastG) { lastG = g; gh = '<p class="slbl" style="color:var(--muted);margin:8px 2px 0">' + esc(g).toUpperCase() + '</p>'; }
+      return gh + lbCard(b, it);
+    }).join('') || '<div class="empty">Belum ada item di filter ini. Ketuk Tambah untuk membuat.</div>';
+    if (b === 'koper') h += koperMoves();
+    return h + '</div>';
+  }
+  function lbCard(b, it) {
+    var def = LB[b], x = it.x, id = it.id, key = b + '/' + id, open = !!(UI.lopen || {})[key], done = !!sv('ld/' + key), fav = !!sv('lf/' + key);
+    var title = def.head(x) || '(tanpa judul)', sub = def.sub(x);
+    return '<div class="icard' + (done ? ' done' : '') + '"><div class="ih"><button class="it" data-act="lopen" data-k="' + esc(key) + '" aria-expanded="' + open + '">' +
+      '<span class="meta" style="display:flex;gap:6px;flex-wrap:wrap;font-size:11.5px;color:var(--muted)">' + (!def.nodays ? '<span class="pill" style="background:' + def.soft + ';color:' + def.col + '">' + esc(x.day && /^\d/.test(x.day) && D.mds.indexOf(x.day) >= 0 ? 'H' + dayNo(x.day) : (x.day || 'Umum')) + '</span>' : '') + (it.base ? (it.edited ? '<span>diedit</span>' : '') : '<span class="pill p-pri">baru</span>') + (sub ? '<span>' + esc(sub) + '</span>' : '') + '</span>' +
+      '<span class="t"' + (def.long && !open ? ' style="display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden"' : '') + '>' + esc(hotelize(title)) + '</span></button>' +
+      '<button class="ib fav" data-act="lfav" data-k="' + esc(key) + '" aria-pressed="' + fav + '" aria-label="Favorit">' + ic('star', 20) + '</button>' +
+      '<button class="ib dn" data-act="ldone" data-k="' + esc(key) + '" aria-pressed="' + done + '" aria-label="Tandai selesai">' + ic('check', 18) + '</button></div>' +
+      (open ? '<div class="ib2">' + def.body(x, id) + '<div class="ebtns"><button class="e-ed" data-act="ledit" data-b="' + b + '" data-id="' + esc(id) + '">' + ic('edit', 15) + 'Edit</button><button class="e-del" data-act="ldel" data-b="' + b + '" data-id="' + esc(id) + '">' + ic('trash', 15) + 'Hapus</button></div></div>' : '') + '</div>';
+  }
+  function lbForm(b, id) {
+    var def = LB[b], it = lbItems(b).filter(function (y) { return y.id === id; })[0], x = it ? it.x : { day: (function () { var F = lbFilter(b); return /^\d\d-\d\d$|^Umum$/.test(F.d) ? F.d : (F.d === 'today' ? ctxDay(b) : (def.nodays ? 'Umum' : '')); })(), kind: lbFilter(b).k || undefined, from: lbFilter(b).k || undefined };
+    sheet('<div class="hd"><b>' + (it ? 'Edit' : 'Tambah') + ' · ' + esc(def.title) + '</b><button class="x" aria-label="Tutup" data-x>' + ic('x', 18) + '</button></div>' +
+      def.fields.map(function (f) { var v = x[f[0]] == null ? '' : String(x[f[0]]); return '<label class="lbl">' + esc(f[1]) + (f[2] ? '<textarea data-f="' + f[0] + '" rows="3">' + esc(v) + '</textarea>' : '<input type="text" data-f="' + f[0] + '" value="' + esc(v) + '">') + '</label>'; }).join('') +
+      '<p class="small" style="margin:0">Tersimpan di HP ini dan dikirim ke 3 HP lain saat ada sinyal.</p><div class="grid2"><button class="btn" data-x>Batal</button><button class="btn pri" data-save>Simpan</button></div>', function (m) {
+        $$('[data-x]', m).forEach(function (e) { e.onclick = closeModal; });
+        $('[data-save]', m).onclick = function () {
+          var o = {}; $$('[data-f]', m).forEach(function (e) { o[e.getAttribute('data-f')] = e.value.trim(); });
+          var main = def.fields.filter(function (f) { return f[0] !== 'day' && f[0] !== 'kind' && f[0] !== 'from'; })[0];
+          if (main && !o[main[0]] && !o.t && !o.title && !o.n && !o.spot) { toast('Isi dulu kolom utama.'); return; }
+          if (it) { var base = def.src(Lx())[+id.slice(1)], diff = {}; Object.keys(o).forEach(function (k) { if (!it.base || String(base && base[k] != null ? base[k] : '') !== o[k]) diff[k] = o[k]; }); setSv('le/' + b + '/' + id, it.base ? diff : Object.assign({}, it.x, o)); }
+          else setSv('le/' + b + '/n' + uid(), o);
+          closeModal(); toast('Tersimpan.'); render();
+        };
+      }, true);
+  }
+
+  /* bagian khusus beberapa papan */
+  function halalTop(md) {
+    var an = anchorOf(md) || { lat: 35.71, lng: 139.8, name: '' }, t = sunTimes(md, an.lat, an.lng), q = Math.round(qibla(an.lat, an.lng));
+    var mus = (D.t.mus || []).filter(function (x) { return x.t && x.t.slice(0, 5) === md; });
+    return '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><p class="slbl" style="color:var(--mus)">WAKTU SALAT · ' + esc(dayLbl(md)).toUpperCase() + '</p><span class="small">' + esc((hotelOfDay(md) || an).name || '') + '</span></div>' +
+      '<div class="prayer">' + Object.keys(t).map(function (k) { return '<div' + (k === 'Terbit' ? ' class="sun"' : '') + '><span>' + k + '</span><b>' + t[k] + '</b></div>'; }).join('') + '</div>' +
+      '<div style="display:flex;gap:12px;align-items:center"><span class="compass"><small>U</small><i style="transform:rotate(' + q + 'deg)"></i></span><p class="small" style="margin:0;line-height:1.45"><b style="color:var(--h)">Kiblat ± ' + q + '°</b> dari utara (barat laut). ESTIMASI astronomis (Subuh 20°, Isya 18°, Asar Syafi\'i) untuk lokasi hotel; cocokkan dengan aplikasi atau jadwal masjid setempat.</p></div>' +
+      (mus.length ? '<p class="slbl" style="color:var(--muted)">MUSALA DI RUTE HARI INI</p>' + mus.map(function (x) { return '<a class="near" style="text-decoration:none;color:inherit" target="_blank" rel="noopener" href="' + gmap(x.q || x.n) + '"><span class="sq" style="background:var(--mus)">S</span><span style="flex:1;min-width:0"><span style="display:block;font-weight:600;color:var(--h)">' + esc(x.t.slice(6)) + ' · ' + esc(hotelize(x.n)) + '</span><span class="small" style="display:block">' + esc(hotelize(x.note || '')) + '</span></span></a>'; }).join('') : '<p class="small" style="margin:0">Musala belum ada di data hari ini. Salat di hotel atau ruang tenang (jamak/qasar sesuai keputusan keluarga).</p>') + '</div>';
+  }
+  function washletCard() {
+    var w = Lx().washlet || [];
+    return w.length ? '<div class="card"><p class="slbl" style="color:var(--wc)">TOMBOL WASHLET</p><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px">' + w.map(function (x) { return '<div style="background:var(--wcbg);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:2px"><b lang="ja" style="font:700 20px \'Hiragino Sans\',\'Noto Sans JP\',sans-serif;color:var(--wc)">' + esc(x[0]) + '</b><span style="font-size:11px;font-weight:600;color:var(--h)">' + esc(x[1]) + '</span><span style="font-size:10.5px;color:var(--muted);line-height:1.3">' + esc(x[2]) + '</span></div>'; }).join('') + '</div></div>' : '';
+  }
+  function koperTop(md) {
+    var pos = ((Lx().koper || {}).pos || {})[md] || [], cols = ['#0069FF', '#C148AC', '#1A7478'];
+    return '<div class="card"><p class="slbl" style="color:var(--vio)">POSISI KOPER · ' + esc(dayLbl(md)).toUpperCase() + '</p><div class="bags">' + ['A', 'B', 'C'].map(function (k, i) {
+      var p = hotelize(pos[i] || '—'), mv = /Yamato|→|Bagasi|bagasi|Kirim/.test(p);
+      return '<div style="border-top-color:' + cols[i] + ';background:var(--bg)"><b style="color:' + cols[i] + '">' + k + '</b><span>' + esc(p) + '</span><small>' + (mv ? 'dalam pengiriman' : 'diam') + '</small></div>';
+    }).join('') + '</div><p class="small" style="margin:0">A = baju winter, B = outfit Tokyo bagian 2, C = kecil (Kyoto–Osaka–Sapporo). Pilih hari di bawah untuk melihat posisi hari lain.</p></div>';
+  }
+  function koperMoves() {
+    var mv = (Lx().koper || {}).moves || [], open = !!(UI.lopen || {})['koper/moves'];
+    return '<div class="icard"><div class="ih"><button class="it" data-act="lopen" data-k="koper/moves" aria-expanded="' + open + '"><span class="t">Rencana perpindahan koper (' + mv.length + ' langkah)</span><span class="small">Dari artifact · ketuk untuk ' + (open ? 'tutup' : 'buka') + '</span></button></div>' +
+      (open ? '<div class="ib2">' + mv.map(function (m) { return '<div style="border-top:1px solid #EEF2F8;padding-top:8px"><p class="bd"><b style="color:var(--h)">' + esc(m.when) + ' · ' + esc(m.who) + '</b></p><p class="bd">' + esc(hotelize(m.what)) + '</p>' + (m.cost ? '<p class="bd small">' + esc(hotelize(m.cost)) + '</p>' : '') + (m.note ? '<p class="bd small">' + esc(hotelize(m.note)) + '</p>' : '') + '</div>'; }).join('') + '</div>' : '') + '</div>';
+  }
+
+  /* ------------------------------------------------------------ Darurat */
+  var KIDS = lsGet('jp27_kids_v1', { k: [{ n: '', a: '7' }, { n: '', a: '5' }], ayah: '', mami: '', sel: 0 });
+  function vDarurat() {
+    var today = tokyoMD().md, md = D.mds.indexOf(today) >= 0 ? today : D.mds[0], hot = hotelOfDay(md) || {}, kid = KIDS.k[KIDS.sel] || KIDS.k[0];
+    var calls = [['110', 'Polisi', 'Kehilangan, kejahatan, anak hilang', 'var(--bad)'], ['119', 'Ambulans & pemadam', 'Sakit parah, kecelakaan, kebakaran', 'var(--bad)'], ['050-3816-2787', 'Japan Visitor Hotline (JNTO)', '24 jam, bahasa Inggris', 'var(--pri)'], ['+81-3-3441-4201', 'KBRI Tokyo', 'Paspor hilang, bantuan WNI · CEK sebelum berangkat', 'var(--vio)'], ['+81-6-6252-9826', 'KJRI Osaka', 'Saat di Kansai · CEK sebelum berangkat', 'var(--vio)']];
+    var h = hdr('', 'Darurat', '<span class="meta">Semua tersedia offline</span>', ['#lainnya', 'Lainnya']) + '<div class="wrap">';
+    h += calls.map(function (c) { return '<a class="call" href="tel:' + c[0].replace(/[^\d+]/g, '') + '"><span class="sq" style="background:' + c[3] + '">' + ic('phone', 20) + '</span><span style="flex:1"><b>' + c[0] + '</b><small>' + esc(c[1]) + ' · ' + esc(c[2]) + '</small></span></a>'; }).join('');
+    h += '<div class="card"><p class="slbl" style="color:var(--muted)">HOTEL MALAM INI · ' + esc(dayLbl(md)).toUpperCase() + '</p><b style="font-size:15px;color:var(--h)">' + esc(hot.name || '—') + '</b>' + (hot.addr ? '<span lang="ja" style="font:600 17px/1.4 \'Hiragino Sans\',\'Noto Sans JP\',sans-serif;color:var(--h)">' + esc(hot.addr) + '</span>' : '') + '<span class="small">Tunjukkan alamat ini ke sopir taksi. Kartu lengkap ada di tab Booking.</span></div>';
+    h += '<p class="slbl" style="color:var(--muted);margin:6px 2px 0">KARTU IDENTITAS ANAK</p><div class="seg" style="flex:none">' + KIDS.k.map(function (k, i) { return '<button data-act="kid" data-v="' + i + '" aria-pressed="' + (KIDS.sel === i) + '">Anak ' + (i + 1) + ' · ' + esc(k.a) + ' th</button>'; }).join('') + '</div>';
+    h += '<div class="jpcard"><span class="jp" lang="ja">迷子です。保護者に連絡してください。</span><span class="small">Saya terpisah dari orang tua. Tolong hubungi orang tua saya.</span>' +
+      '<div lang="ja" style="display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font:500 15px/1.45 \'Hiragino Sans\',\'Noto Sans JP\',sans-serif;color:var(--h);padding-top:6px;border-top:1px solid var(--line)"><span style="color:var(--muted)">名前</span><span>' + esc(kid.n || '[isi nama]') + '</span><span style="color:var(--muted)">年齢</span><span>' + esc(kid.a) + '歳</span><span style="color:var(--muted)">国籍</span><span>インドネシア</span><span style="color:var(--muted)">父</span><span>' + esc(KIDS.ayah || '[No. HP Ayah]') + '</span><span style="color:var(--muted)">母</span><span>' + esc(KIDS.mami || '[No. HP Mami]') + '</span><span style="color:var(--muted)">ホテル</span><span>' + esc((hot.name || '') + ' ' + (hot.addr || '')) + '</span></div></div>';
+    h += '<details class="card"><summary style="font-weight:600;color:var(--pri);min-height:32px">Isi nama & nomor HP (hanya di HP ini)</summary><label class="lbl">Nama anak ' + (KIDS.sel + 1) + ' (huruf latin)<input type="text" data-act="kidf" data-f="n" value="' + esc(kid.n) + '"></label><label class="lbl">Umur<input type="text" inputmode="numeric" data-act="kidf" data-f="a" value="' + esc(kid.a) + '"></label><label class="lbl">No. HP Ayah (+62…)<input type="tel" data-act="kidf" data-f="ayah" value="' + esc(KIDS.ayah) + '"></label><label class="lbl">No. HP Mami (+62…)<input type="tel" data-act="kidf" data-f="mami" value="' + esc(KIDS.mami) + '"></label><p class="small" style="margin:0">Data ini tidak dikirim ke server atau repo. Isi di tiap HP. Cetak juga dan selipkan di jaket anak.</p></details>';
+    var kp = sv('kumpul/' + md) || '';
+    h += '<div class="card"><p class="slbl" style="color:var(--muted)">KALAU TERPISAH</p><p class="bd" style="margin:0;font-size:13.5px;line-height:1.55">1. Anak berhenti di tempat, cari petugas berseragam atau kasir toko, tunjukkan kartu ini.<br>2. Orang tua lapor ke petugas terdekat atau 110, sebutkan pakaian anak.<br>3. Titik kumpul hari ini (tersinkron ke semua HP):</p><input type="text" data-act="kumpul" data-md="' + md + '" value="' + esc(kp) + '" placeholder="mis. pintu utama TV Tower, lantai 1"></div>';
+    return h + '</div>';
+  }
+
+  /* ------------------------------------------------------------ Frasa */
+  function vFrasa() {
+    var P = Lx().phrases || [], F = lbFilter('frasa'), cats = P.map(function (g) { return g.cat; });
+    var h = hdr('', 'Frasa penting', '<span class="meta">Ketuk frasa untuk mode tunjuk (layar penuh + suara)</span>', ['#lainnya', 'Lainnya']) + '<div class="wrap" style="gap:8px">';
+    var quick = []; P.forEach(function (g, gi) { g.items.forEach(function (x, i) { if (sv('lf/frasa/' + gi + '-' + i)) quick.push([gi, i, x]); }); });
+    if (!quick.length) P.slice(0, 1).forEach(function (g) { g.items.slice(0, 4).forEach(function (x, i) { quick.push([0, i, x]); }); });
+    h += '<p class="slbl" style="color:var(--muted);margin:2px">' + (P.some(function (g, gi) { return g.items.some(function (x, i) { return sv('lf/frasa/' + gi + '-' + i); }); }) ? 'FAVORIT' : 'CEPAT') + '</p><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">' +
+      quick.slice(0, 6).map(function (q) { return '<button class="card" style="text-align:left;gap:2px;padding:10px 12px;border:0" data-act="phrase" data-g="' + q[0] + '" data-i="' + q[1] + '"><span lang="ja" style="font:700 17px/1.3 \'Hiragino Sans\',\'Noto Sans JP\',sans-serif;color:var(--h)">' + esc(q[2].jp) + '</span><span class="small">' + esc(q[2].id) + '</span></button>'; }).join('') + '</div>';
+    h += '<div class="scx">' + [['all', 'Semua'], ['fav', '★ Favorit']].concat(cats.map(function (c, i) { return [String(i), c]; })).map(function (c) { return '<button class="dchip" data-act="lfd" data-b="frasa" data-v="' + esc(c[0]) + '" aria-pressed="' + (F.d === c[0]) + '">' + esc(c[1]) + '</button>'; }).join('') + '</div>';
+    P.forEach(function (g, gi) {
+      var items = g.items.map(function (x, i) { return [x, i]; }).filter(function (y) { return F.d === 'all' || F.d === String(gi) || (F.d === 'fav' && sv('lf/frasa/' + gi + '-' + y[1])); });
+      if (!items.length) return;
+      h += '<div class="card" style="gap:0;padding:6px 6px 6px 14px"><p class="slbl" style="color:var(--ok);margin:8px 0 4px">' + esc(g.cat).toUpperCase() + '</p>' + items.map(function (y) {
+        var x = y[0], fav = !!sv('lf/frasa/' + gi + '-' + y[1]);
+        return '<div style="display:flex;align-items:center;border-top:1px solid #EEF2F8"><button style="flex:1;min-width:0;background:none;border:0;text-align:left;padding:8px 0;display:flex;flex-direction:column;gap:1px" data-act="phrase" data-g="' + gi + '" data-i="' + y[1] + '"><span style="font-weight:600;font-size:13.5px;color:var(--h)">' + esc(x.id) + '</span><span lang="ja" style="font-size:16px;color:var(--ink)">' + esc(x.jp) + '</span><span class="small">' + esc(x.ro) + '</span></button><button class="ib fav" data-act="lfav" data-k="frasa/' + gi + '-' + y[1] + '" aria-pressed="' + fav + '" aria-label="Favorit">' + ic('star', 20) + '</button></div>';
+      }).join('') + '</div>';
+    });
+    return h + '</div>';
+  }
+  function showPhrase(gi, i) {
+    var P = Lx().phrases || [], x = P[gi] && P[gi].items[i]; if (!x) return;
+    var el = document.createElement('div'); el.className = 'show'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true');
+    el.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:13px;opacity:.8">' + esc(P[gi].cat) + '</span><button class="x2" data-close aria-label="Tutup" style="width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.14);color:#fff;display:flex;align-items:center;justify-content:center">' + ic('x', 22) + '</button></div>' +
+      '<p class="jp" lang="ja">' + esc(x.jp) + '</p><p style="text-align:center;margin:0;font-size:18px;opacity:.85">' + esc(x.ro) + '</p><p style="text-align:center;margin:0 0 12px;font-size:14px;opacity:.7">' + esc(x.id) + '</p>' +
+      '<button class="btn" data-say>' + ic('volume') + ' Putar suara (Jepang)</button>';
+    document.body.appendChild(el);
+    $('[data-close]', el).onclick = function () { try { speechSynthesis.cancel(); } catch (e) {} el.remove(); };
+    $('[data-say]', el).onclick = function () {
+      if (!('speechSynthesis' in window)) { toast('HP ini tidak mendukung suara.'); return; }
+      var u = new SpeechSynthesisUtterance(x.jp); u.lang = 'ja-JP'; u.rate = 0.85; var v = speechSynthesis.getVoices().filter(function (y) { return /^ja/i.test(y.lang); })[0]; if (v) u.voice = v; speechSynthesis.cancel(); speechSynthesis.speak(u);
+    };
+  }
+
+  /* ------------------------------------------------------------ Lainnya (indeks) */
+  function vLainnya(sub) {
+    if (sub === 'sinkron') return vSinkron();
+    var nd = needData(); if (nd) return nd;
+    if (LB[sub]) return lbList(sub);
+    if (sub === 'darurat') return vDarurat();
+    if (sub === 'frasa') return vFrasa();
+    var tile = function (href, title, desc, col, soft, icon) { return '<a class="tile2" href="' + href + '"><span class="sq" style="background:' + soft + ';color:' + col + '">' + ic(icon, 22) + '</span><span style="flex:1;min-width:0"><b>' + esc(title) + '</b><small>' + esc(desc) + '</small></span><span style="color:var(--soft)">' + ic('right', 18) + '</span></a>'; };
+    var cnt = function (b) { var a = lbItems(b), d = a.filter(function (it) { return sv('ld/' + b + '/' + it.id); }).length; return a.length + ' item' + (d ? ' · ' + d + ' selesai' : ''); };
+    var h = hdr('Japan Winter 2027', 'Lainnya') + '<div class="wrap" style="gap:8px">';
+    h += tile('#lainnya/darurat', 'Darurat', '110 · 119 · JNTO · KBRI · kartu anak', 'var(--bad)', 'var(--badbg)', 'phone');
+    h += '<p class="slbl" style="color:var(--muted);margin:8px 2px 0">SELAMA TRIP</p>';
+    ['halal', 'toilet', 'koper', 'tips'].forEach(function (b) { h += tile('#lainnya/' + b, LB[b].title, cnt(b), LB[b].col, LB[b].soft, LB[b].icon); });
+    h += tile('#lainnya/frasa', 'Frasa penting', 'Mode tunjuk + suara Jepang', 'var(--ok)', 'var(--okbg)', 'volume');
+    h += '<p class="slbl" style="color:var(--muted);margin:8px 2px 0">KONTEN</p>';
+    ['konten', 'vlog', 'foto'].forEach(function (b) { h += tile('#lainnya/' + b, LB[b].title, cnt(b), LB[b].col, LB[b].soft, LB[b].icon); });
+    h += '<p class="slbl" style="color:var(--muted);margin:8px 2px 0">APLIKASI</p>' + tile('#lainnya/sinkron', 'Sinkron 4 HP & pengaturan', pending() + ' perubahan menunggu · ' + dev.name, 'var(--ink)', '#E3E9F4', 'refresh');
+    return h + '</div>';
+  }
+
+  /* ------------------------------------------------------------ Sinkron */
+  var LOG = lsGet('jp27_log_v1', []);
+  function logSync(t) { LOG.unshift({ at: nowISO(), t: t }); LOG = LOG.slice(0, 15); lsSet('jp27_log_v1', LOG); }
+  function heartbeat() {
+    var last = (sv('dev/' + dev.id) || {}).at;
+    if (last && Date.now() - new Date(last).getTime() < 10 * 60000 && (sv('dev/' + dev.id) || {}).name === dev.name) return;
+    var ex = null; Q.forEach(function (q) { if (q.path === 'dev/' + dev.id) ex = q; });
+    if (ex) { ex.value = { name: dev.name, at: nowISO(), v: APP_VERSION }; ex.at = nowISO(); lsSet(K.queue, Q); return; }
+    Q.push({ type: 'state', id: uid(), path: 'dev/' + dev.id, value: { name: dev.name, at: nowISO(), v: APP_VERSION }, base: S.items && S.items['dev/' + dev.id] ? S.items['dev/' + dev.id].at : null, by: dev.id, byName: dev.name, at: nowISO(), force: true });
+    lsSet(K.queue, Q);
+  }
+  function ago(iso) { if (!iso) return '—'; var m = Math.round((Date.now() - new Date(iso).getTime()) / 60000); return m < 1 ? 'baru saja' : m < 60 ? m + ' menit lalu' : m < 1440 ? Math.round(m / 60) + ' jam lalu' : new Date(iso).toLocaleDateString('id-ID'); }
   function vSinkron() {
-    var h = hdr('', 'Sinkron & pengaturan', '', ['#lainnya', 'Lainnya']) + '<div class="wrap">';
-    h += '<div class="card"><p class="lbl">Status</p><div class="kv"><span class="k">Data trip</span><span class="v">' + (T ? 'diambil ' + esc(new Date(T.at).toLocaleString('id-ID')) : 'belum ada') + '</span></div>' +
+    var h = hdr('', 'Sinkron 4 HP', '<span class="meta">Versi app ' + APP_VERSION + ' · ' + (navigator.standalone || matchMedia('(display-mode: standalone)').matches ? 'mode app' : 'mode browser') + '</span>', ['#lainnya', 'Lainnya']) + '<div class="wrap">';
+    h += '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><p class="slbl" style="color:var(--muted)">STATUS</p>' + badge().replace('class="badge', 'style="color:var(--h);background:var(--bg)" class="badge') + '</div>' +
+      '<div class="kv"><span class="k">Data trip</span><span class="v">' + (T ? 'diambil ' + esc(ago(T.at)) : 'belum ada') + '</span></div>' +
       '<div class="kv"><span class="k">Menunggu</span><span class="v">' + pending() + ' perubahan</span></div>' +
-      '<div class="kv"><span class="k">Terakhir</span><span class="v">' + (net.last ? esc(new Date(net.last).toLocaleString('id-ID')) : '—') + (net.err ? '<br><span style="color:var(--bad)">' + esc(net.err) + '</span>' : '') + '</span></div>' +
-      '<button class="btn pri" data-act="sync">Sinkron sekarang</button></div>';
-    h += '<div class="card"><label class="lbl">Nama HP ini (tampil saat bentrok)<input type="text" data-act="devname" value="' + esc(dev.name) + '"></label></div>';
-    h += '<div class="card"><p class="lbl">Koneksi</p><button class="btn" data-act="setup">' + (cfg ? 'Ubah koneksi / bagikan ke HP lain' : 'Sambungkan') + '</button></div>';
-    h += '<p class="small" style="text-align:center">Versi app ' + APP_VERSION + ' · ' + (navigator.standalone || matchMedia('(display-mode: standalone)').matches ? 'mode app' : 'mode browser') + '</p></div>';
-    return h;
+      '<div class="kv"><span class="k">Terakhir sinkron</span><span class="v">' + esc(ago(net.last)) + (net.err ? '<br><span style="color:var(--bad)">' + esc(net.err) + '</span>' : '') + '</span></div>' +
+      '<button class="btn pri" data-act="sync">' + ic('refresh') + ' Sinkron sekarang</button></div>';
+    var devs = svKeys('dev/').map(function (p) { return Object.assign({ id: p.slice(4) }, sv(p) || {}); }).filter(function (d) { return d.name; });
+    if (!devs.some(function (d) { return d.id === dev.id; })) devs.unshift({ id: dev.id, name: dev.name, at: net.last });
+    devs.sort(function (a, b) { return a.id === dev.id ? -1 : b.id === dev.id ? 1 : String(a.name).localeCompare(String(b.name)); });
+    h += '<div class="card" style="gap:0"><p class="slbl" style="color:var(--muted);margin-bottom:6px">HP TERDAFTAR (' + devs.length + ' dari 4)</p>' + devs.map(function (d) {
+      var on = d.at && Date.now() - new Date(d.at).getTime() < 20 * 60000;
+      return '<div class="dev"><span class="av">' + ic('smartphone', 20) + '</span><span style="flex:1;min-width:0"><b style="display:block;color:var(--h);font-size:14px">' + esc(d.name) + (d.id === dev.id ? ' (HP ini)' : '') + '</b><span class="small"><span class="on" style="background:' + (on ? 'var(--ok)' : 'var(--warn)') + '"></span>' + (on ? 'aktif ' : 'terakhir ') + esc(ago(d.at)) + (d.v ? ' · v' + esc(d.v) : '') + '</span></span></div>';
+    }).join('') + '<p class="small" style="margin:8px 0 0">Tiap HP melapor saat sinkron (paling sering 10 menit sekali). Perubahan yang bentrok ditanyakan ke pengguna.</p></div>';
+    h += '<div class="card"><p class="slbl" style="color:var(--muted)">NAMA HP INI</p><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px">' + ['HP Ayah 1', 'HP Ayah 2', 'HP Mami 1', 'HP Mami 2'].map(function (n) { return '<button class="chip" style="justify-content:center" data-act="devpick" data-v="' + n + '" aria-pressed="' + (dev.name === n) + '">' + n + '</button>'; }).join('') + '</div><input type="text" data-act="devname" value="' + esc(dev.name) + '" aria-label="Nama HP"></div>';
+    var qs = Q.slice(-12).reverse();
+    h += '<div class="card" style="gap:0"><p class="slbl" style="color:var(--muted);margin-bottom:6px">ANTREAN (' + Q.length + ')</p>' + (qs.length ? qs.map(function (q) { var w = q.path.split('/')[0]; return '<div class="kv"><span class="k">' + esc({ done: 'Centang', note: 'Catatan', photos: 'Foto', pdfs: 'PDF', le: 'Edit ide', ld: 'Selesai ide', lf: 'Favorit', dev: 'Lapor HP', kumpul: 'Titik kumpul' }[w] || w) + '</span><span class="v small">' + esc(ago(q.at)) + '</span></div>'; }).join('') : '<p class="sub" style="margin:0">Kosong. Semua perubahan sudah terkirim.</p>') + '</div>';
+    h += '<div class="card" style="gap:0"><p class="slbl" style="color:var(--muted);margin-bottom:6px">LOG SINKRON</p>' + (LOG.length ? LOG.slice(0, 8).map(function (l) { return '<div class="kv"><span class="k small">' + esc(new Date(l.at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })) + '</span><span class="v small">' + esc(l.t) + '</span></div>'; }).join('') : '<p class="sub" style="margin:0">Belum ada.</p>') + '</div>';
+    h += '<div class="card"><p class="slbl" style="color:var(--muted)">PASANG DI HP LAIN</p><p class="sub" style="margin:0">Buka Koneksi, salin kode JP27-…, kirim lewat WhatsApp ke HP keluarga. Kode berisi token: jangan dibagikan ke orang lain.</p><button class="btn" data-act="setup">' + ic('copy') + (cfg ? ' Koneksi & kode setup' : ' Sambungkan') + '</button></div>';
+    return h + '</div>';
   }
 
   /* ------------------------------------------------------------ modal */
-  function sheet(html, bind, tall) {
-    var m = $('#modal'); m.innerHTML = '<div class="sheet' + (tall ? ' tall' : '') + '" role="dialog" aria-modal="true"><div class="grab"></div>' + html + '</div>'; m.hidden = false;
+  function sheet(html, bind, tall, cls) {
+    var m = $('#modal'); m.innerHTML = '<div class="sheet' + (tall ? ' tall' : '') + (cls ? ' ' + cls : '') + '" role="dialog" aria-modal="true">' + (cls ? '' : '<div class="grab"></div>') + html + '</div>'; m.hidden = false;
     m.onclick = function (e) { if (e.target === m) closeModal(); };
     if (bind) bind(m);
   }
-  function closeModal() { var m = $('#modal'); m.hidden = true; m.innerHTML = ''; if (closeModal._url) { URL.revokeObjectURL(closeModal._url); closeModal._url = null; } }
+  function closeModal(silent) { var m = $('#modal'); m.hidden = true; m.innerHTML = ''; if (silent !== true && /^#detail\//.test(location.hash)) { location.hash = '#jadwal'; } if (closeModal._url) { URL.revokeObjectURL(closeModal._url); closeModal._url = null; } }
   function openFile(x, title) {
     var find = x.lid ? fget(x.lid) : Promise.resolve(null);
     find.then(function (f) {
@@ -650,9 +1047,9 @@
   /* ------------------------------------------------------------ router & event */
   function route() { var h = decodeURIComponent((location.hash || '#jadwal').slice(1)); var parts = h.split('/'); return { name: parts[0] || 'jadwal', arg: parts.slice(1).join('/') }; }
   function render() {
-    var r = route(), app = $('#app'), y = window.scrollY, same = render._last === location.hash, html;
+    var r = route(), app = $('#app'), y = window.scrollY, base = function (x) { return String(x || '').replace(/^#detail\/.*/, '#jadwal').replace(/^#?$/, '#jadwal'); }, same = render._last != null && base(render._last) === base(location.hash), html;
     var tab = { detail: 'jadwal', budget: 'budget' }[r.name] || r.name;
-    if (r.name === 'detail') html = vDetail(r.arg);
+    if (r.name === 'detail') html = vJadwal();
     else if (r.name === 'peta') html = vPeta(r.arg);
     else if (r.name === 'booking') html = vBooking();
     else if (r.name === 'budget') html = r.arg.indexOf('new') === 0 ? vBudgetNew(r.arg.slice(4)) : vBudget();
@@ -662,11 +1059,12 @@
     app.innerHTML = html;
     $$('#tabs a').forEach(function (a) { if (a.getAttribute('data-tab') === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     window.scrollTo(0, same ? y : 0); render._last = location.hash;
-    if (!same && r.name === 'jadwal' && UI.filter !== 'today') { var td = $('.day.today'); if (td) td.scrollIntoView({ block: 'start' }); }
+    if (!same && r.name === 'jadwal' && UI.filter !== 'today') { var td = $('.dcard.now'); if (td) td.scrollIntoView({ block: 'start' }); }
+    if (r.name === 'detail' && D) openDetail(r.arg);
     if (keep) { var ta = $('textarea[data-key="' + keep + '"]'); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } }
     paintThumbs();
   }
-  window.addEventListener('hashchange', function () { if (!/^#budget\/new/.test(location.hash)) calc = null; if (!$('#modal').hidden && !conflicts.length && cfg) closeModal(); render(); });
+  window.addEventListener('hashchange', function () { if (!/^#budget\/new/.test(location.hash)) calc = null; if (!$('#modal').hidden && !conflicts.length && cfg) closeModal(true); $$('.show').forEach(function (e) { e.parentNode.removeChild(e); }); render(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('#modal').hidden && !conflicts.length && cfg) closeModal(); });
   window.addEventListener('online', function () { renderBadge(); sync(); });
   window.addEventListener('offline', renderBadge);
@@ -685,7 +1083,35 @@
     if (a === 'done') { var k = b.getAttribute('data-key'); setSv('done/' + k, !sv('done/' + k)); render(); return; }
     if (a === 'photo') { var list = sv('photos/' + b.getAttribute('data-key')) || [], x = list[+b.getAttribute('data-i')]; if (x) openFile(x, x.note || x.name); return; }
     if (a === 'openpdf') { var l2 = sv('pdfs/' + b.getAttribute('data-bkey')) || [], y = l2[+b.getAttribute('data-i')]; if (y) openFile(y, y.name); return; }
-    if (a === 'phrase') { var g = D.t.lainnya.phrases[+b.getAttribute('data-g')].items[+b.getAttribute('data-i')]; sheet('<div class="hd"><b>' + esc(g.id) + '</b><button class="x" aria-label="Tutup" data-x>✕</button></div><p class="phrase" lang="ja">' + esc(g.jp) + '</p><p class="sub" style="text-align:center">' + esc(g.ro) + '</p>', function (m) { $('[data-x]', m).onclick = closeModal; }, true); return; }
+    if (a === 'phrase') { showPhrase(+b.getAttribute('data-g'), +b.getAttribute('data-i')); return; }
+    if (a === 'goto') { location.hash = v; return; }
+    if (a === 'detail') { location.hash = '#detail/' + encodeURIComponent(b.getAttribute('data-key')); return; }
+    if (a === 'closedetail') { closeModal(); return; }
+    if (a === 'stf') { UI.st = UI.st === v ? '' : v; lsSet(K.ui, UI); render(); return; }
+    if (a === 'jump') { var jm = b.getAttribute('data-md'); UI.open[jm] = true; lsSet(K.ui, UI); render(); var el = $('#d-' + jm); if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
+    if (a === 'mz') { if (v === '0') { MZ.z = 1; MZ.cx = 0.5; MZ.cy = 0.5; } else { MZ.z = Math.max(1, Math.min(16, v === '+' ? MZ.z * 2 : MZ.z / 2)); if (MZ.z === 1) { MZ.cx = 0.5; MZ.cy = 0.5; } else if (MZ.sel >= 0) { var sp = $$('.pin')[MZ.sel]; if (sp) { var oz = v === '+' ? MZ.z / 2 : MZ.z * 2; MZ.cx += (parseFloat(sp.style.left) / 100 - 0.5) / oz; MZ.cy += (parseFloat(sp.style.top) / 100 - 0.5) / oz; } } } render(); return; }
+    if (a === 'msel') {
+      var mi = +b.getAttribute('data-i'); MZ.sel = MZ.sel === mi ? -1 : mi;
+      var pin = $$('.pin')[mi];
+      if (MZ.sel >= 0 && pin && MZ.z > 1) { MZ.cx += (parseFloat(pin.style.left) / 100 - 0.5) / MZ.z; MZ.cy += (parseFloat(pin.style.top) / 100 - 0.5) / MZ.z; }
+      render(); if (b.classList.contains('leg')) { var mb = $('#mapbox'); if (mb) mb.scrollIntoView({ block: 'center', behavior: 'smooth' }); } return;
+    }
+    if (a === 'lfd') { var F1 = lbFilter(b.getAttribute('data-b')); F1.d = v; lsSet(K.ui, UI); render(); return; }
+    if (a === 'lfk') { var F2 = lbFilter(b.getAttribute('data-b')); F2.k = v; lsSet(K.ui, UI); render(); return; }
+    if (a === 'lopen') { UI.lopen = UI.lopen || {}; var lk = b.getAttribute('data-k'); if (UI.lopen[lk]) delete UI.lopen[lk]; else UI.lopen[lk] = 1; lsSet(K.ui, UI); render(); return; }
+    if (a === 'lfav') { var fk = 'lf/' + b.getAttribute('data-k'); setSv(fk, !sv(fk)); render(); return; }
+    if (a === 'ldone') { var dk = 'ld/' + b.getAttribute('data-k'); setSv(dk, !sv(dk)); render(); return; }
+    if (a === 'ladd') { lbForm(b.getAttribute('data-b'), null); return; }
+    if (a === 'ledit') { lbForm(b.getAttribute('data-b'), b.getAttribute('data-id')); return; }
+    if (a === 'ldel') {
+      var lb = b.getAttribute('data-b'), lid = b.getAttribute('data-id'), path = 'le/' + lb + '/' + lid, before = sv(path);
+      setSv(path, { del: true }); render();
+      toast('Item dihapus.', 'Urungkan', function () { setSv(path, before == null ? null : before); render(); }); return;
+    }
+    if (a === 'lphoto') { var lp = sv('photos/lib-foto-' + b.getAttribute('data-id')) || [], lx2 = lp[+b.getAttribute('data-i')]; if (lx2) openFile(lx2, lx2.name); return; }
+    if (a === 'kid') { KIDS.sel = +v; lsSet('jp27_kids_v1', KIDS); render(); return; }
+    if (a === 'devpick') { dev.name = v; lsSet(K.dev, dev); heartbeat(); soon(); render(); return; }
+    if (a === 'bper') { UI.bper = v; lsSet(K.ui, UI); render(); return; }
     if (a === 'cur') { calc.cur = v; render(); return; }
     if (a === 'kat') { calc.kat = v; render(); return; }
     if (a === 'src') { calc.bayar = v; render(); return; }
@@ -704,9 +1130,12 @@
   document.addEventListener('change', function (e) {
     var t = e.target, a = t.getAttribute('data-act'); if (!a) return;
     if (a === 'addphoto') addFile(t, 'photo', 'photos/' + t.getAttribute('data-key'));
+    if (a === 'laddphoto') addFile(t, 'photo', 'photos/lib-foto-' + t.getAttribute('data-id'));
+    if (a === 'kidf') { var f = t.getAttribute('data-f'); if (f === 'ayah' || f === 'mami') KIDS[f] = t.value.trim(); else KIDS.k[KIDS.sel][f] = t.value.trim(); lsSet('jp27_kids_v1', KIDS); render(); }
+    if (a === 'kumpul') setSv('kumpul/' + t.getAttribute('data-md'), t.value.trim());
     if (a === 'addpdf') addFile(t, 'pdf', 'pdfs/' + t.getAttribute('data-bkey'));
     if (a === 'f') { calc[t.getAttribute('data-f')] = t.value; if (t.getAttribute('data-f') === 'key') { var p = D.byKey[t.value]; if (p && !calc.item) calc.item = hotelize(p.n); } render(); }
-    if (a === 'devname') { dev.name = t.value.trim() || dev.name; lsSet(K.dev, dev); }
+    if (a === 'devname') { dev.name = t.value.trim() || dev.name; lsSet(K.dev, dev); heartbeat(); soon(); }
     if (a === 'note') setSv('note/' + t.getAttribute('data-key'), t.value);
   });
   document.addEventListener('input', function (e) { var t = e.target; if (t.getAttribute('data-act') === 'f' && calc) calc[t.getAttribute('data-f')] = t.value; });
