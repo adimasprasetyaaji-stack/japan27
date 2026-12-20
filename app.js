@@ -6,7 +6,7 @@
  */
 (function () {
   'use strict';
-  var APP_VERSION = '2026.12.20-3';
+  var APP_VERSION = '2026.12.20-4';
   var K = { cfg: 'jp27_api_cfg_v1', dev: 'jp27_device_v1', trip: 'jp27_trip_v2', state: 'jp27_state_v2', queue: 'jp27_queue_v2', exp: 'jp27_expenses_v2', srvExp: 'jp27_srv_expenses_v2', ui: 'jp27_ui_v2' };
   var TZ = 'Asia/Tokyo';
   var KAT = ['Hotel', 'Tiket & atraksi', 'Makan', 'Transport', 'Pesawat', 'Purchase', 'Data package', 'Clothing', 'Souvenir', 'Taxes'];
@@ -84,7 +84,7 @@
   function b64u(s) { return btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
   function unb64u(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return decodeURIComponent(escape(atob(s))); }
   function makeCode(c) { return 'JP27-' + b64u(JSON.stringify({ u: c.url, t: c.token })); }
-  function readCode(s) { var m = String(s || '').trim().match(/JP27-([A-Za-z0-9_-]+)/); if (!m) return null; try { var o = JSON.parse(unb64u(m[1])); return o.u && o.t ? { url: o.u, token: o.t } : null; } catch (e) { return null; } }
+  function readCode(s) { var m = String(s || '').replace(/\s+/g, '').match(/JP27-([A-Za-z0-9_-]+)/); if (!m) return null; try { var o = JSON.parse(unb64u(m[1])); return o.u && o.t ? { url: o.u, token: o.t } : null; } catch (e) { return null; } }
   function validUrl(u) { return /^https:\/\/script\.google(usercontent)?\.com\/.+\/exec(\?.*)?$/.test(String(u || '').trim()); }
   function api(c, fn, args, ms) {
     var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -1024,10 +1024,10 @@
         '<button class="btn bad" id="suWipe">Hapus semua data di HP ini</button>' : ''), function (m) {
         var say = function (t) { var e = $('#suMsg', m); e.hidden = false; e.textContent = t; };
         if ($('[data-x]', m)) $('[data-x]', m).onclick = closeModal;
-        $('#suCode', m).oninput = function () { var c2 = readCode(this.value); if (c2) { $('#suUrl', m).value = c2.url; $('#suTok', m).value = c2.token; } };
+        $('#suCode', m).oninput = function () { var c2 = readCode(this.value); if (c2) { if (validUrl(c2.url)) $('#suUrl', m).value = c2.url; $('#suTok', m).value = c2.token; } };
         $('#suSave', m).onclick = function () {
-          var c2 = readCode($('#suCode', m).value) || { url: $('#suUrl', m).value.trim(), token: $('#suTok', m).value.trim() };
-          if (!validUrl(c2.url)) { say('URL harus URL Web App Apps Script yang diakhiri /exec.'); return; }
+          var rc = readCode($('#suCode', m).value), fu = $('#suUrl', m).value.trim(), c2 = { url: rc && validUrl(rc.url) ? rc.url : fu, token: rc ? rc.token : $('#suTok', m).value.trim() };
+          if (!validUrl(c2.url)) { say(rc && /\/dev$/.test(rc.url) ? 'Kode setup berisi URL /dev. Tempel URL Web App (…/exec) dari Deploy → Manage deployments di kolom URL.' : 'URL harus URL Web App Apps Script yang diakhiri /exec.'); return; }
           if (!c2.token) { say('Token wajib diisi.'); return; }
           var b = this; b.disabled = true; b.textContent = 'Menghubungi…';
           api(c2, 'ping').then(function () { cfg = { url: c2.url, token: c2.token, saved_at: nowISO() }; lsSet(K.cfg, cfg); closeModal(); toast('Tersambung. Mengambil data…'); sync(); },
