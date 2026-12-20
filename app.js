@@ -9,7 +9,10 @@
   var APP_VERSION = '2026.12.20-1';
   var K = { cfg: 'jp27_api_cfg_v1', dev: 'jp27_device_v1', trip: 'jp27_trip_v2', state: 'jp27_state_v2', queue: 'jp27_queue_v2', exp: 'jp27_expenses_v2', srvExp: 'jp27_srv_expenses_v2', ui: 'jp27_ui_v2' };
   var TZ = 'Asia/Tokyo';
-  var KAT = ['Transport', 'Tiket & atraksi', 'Makan', 'Akomodasi', 'Pesawat domestik', 'Belanja & oleh-oleh', 'Lain-lain'];
+  var KAT = ['Hotel', 'Tiket & atraksi', 'Makan', 'Transport', 'Pesawat', 'Purchase', 'Data package', 'Clothing', 'Souvenir', 'Taxes'];
+  var KATCOL = { Hotel: '#253A66', 'Tiket & atraksi': '#C8452D', Makan: '#E39A2D', Transport: '#1F7A8C', Pesawat: '#6B4FA0', Purchase: '#8A4B0F', 'Data package': '#4C8BD6', Clothing: '#2E7D5B', Souvenir: '#D46A9F', Taxes: '#7A8396', 'Lain-lain': '#B5BCCA' };
+  var KAT_OLD = { Akomodasi: 'Hotel', 'Pesawat domestik': 'Pesawat', 'Belanja & oleh-oleh': 'Purchase' };
+  var UNPLANNED = ['Purchase', 'Data package', 'Clothing', 'Souvenir', 'Taxes'];
   var SUMBER = [['cash', 'Cash'], ['cc', 'Kartu kredit'], ['debit', 'Debit'], ['ic', 'Suica/IC'], ['qr', 'QR']];
   var WD = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
   var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -23,6 +26,8 @@
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
   function yen(n) { return '¥' + Math.round(n || 0).toLocaleString('id-ID'); }
   function rp(n) { return 'Rp' + (Math.round((n || 0) / 1000) * 1000).toLocaleString('id-ID'); }
+  function distM(a, b) { if (!a || !b || !a.lat || !b.lat) return null; var R = 6371000, r = Math.PI / 180, dl = (b.lat - a.lat) * r, dn = (b.lng - a.lng) * r; var x = Math.sin(dl / 2) * Math.sin(dl / 2) + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dn / 2) * Math.sin(dn / 2); return 2 * R * Math.asin(Math.sqrt(x)); }
+  function distTxt(a, b) { var d = distM(a, b); if (d == null) return ''; return '± ' + (d < 1000 ? (Math.round(d / 10) * 10) + ' m' : (d < 10000 ? (d / 1000).toFixed(1).replace('.', ',') : Math.round(d / 1000).toLocaleString('id-ID')) + ' km') + ' dari lokasi sebelumnya'; }
   function hid(s) { var x = 5381; for (var i = 0; i < s.length; i++) { var c = s.codePointAt(i); if (c > 0xffff) i++; x = ((x << 5) + x + c) >>> 0; } return 'b' + x.toString(36); }
   function nowISO() { return new Date().toISOString(); }
   function tokyoMD() {
@@ -257,9 +262,9 @@
     (D.t.mus || []).forEach(function (x) { if (x.t && x.t.slice(0, 5) === md) out.push({ t: x.t, kind: 'mus', x: x }); });
     return out;
   }
-  function actRow(p) {
-    var done = !!sv('done/' + p.key);
-    return '<div class="row' + (done ? ' done' : '') + '"><span class="t">' + esc(p.t.slice(6)) + '</span><a class="c" href="#detail/' + encodeURIComponent(p.key) + '" style="text-decoration:none;color:inherit"><span class="n">' + esc(hotelize(p.n)) + (p.k === 'idea' ? ' (opsional)' : '') + '</span>' +
+  function actRow(p, prev) {
+    var done = !!sv('done/' + p.key), dt = distTxt(prev, p);
+    return '<div class="row' + (done ? ' done' : '') + '"><span class="t">' + esc(p.t.slice(6)) + '</span><a class="c" href="#detail/' + encodeURIComponent(p.key) + '" style="text-decoration:none;color:inherit"><span class="n">' + esc(hotelize(p.n)) + (p.k === 'idea' ? ' (opsional)' : '') + '</span>' + (dt ? '<span class="s dist">' + dt + '</span>' : '') +
       (sv('note/' + p.key) ? '<span class="s">Catatan: ' + esc(sv('note/' + p.key)) + '</span>' : '') + '</a>' +
       '<button class="chk" aria-pressed="' + done + '" aria-label="Tandai selesai" data-act="done" data-key="' + esc(p.key) + '">' + CHK + '</button></div>';
   }
@@ -267,8 +272,9 @@
     var items = (D.days[md] || []).map(function (p) { return { t: p.t, kind: 'act', p: p }; });
     if (UI.sup) items = items.concat(supRows(md));
     items.sort(function (a, b) { return a.t === b.t ? (a.kind === 'act' ? -1 : 1) : a.t.localeCompare(b.t); });
+    var last = null;
     var h = items.map(function (it) {
-      if (it.kind === 'act') return actRow(it.p);
+      if (it.kind === 'act') { var r = actRow(it.p, last); if (it.p.lat) last = it.p; return r; }
       var x = it.x;
       return '<div class="sup"><span class="t">' + esc(it.t.slice(6)) + '</span><span class="tag ' + it.kind + '">' + (it.kind === 'wc' ? 'WC' : 'Salat') + '</span><span style="flex:1"><span class="n" style="display:block;font-size:13.5px;font-weight:500">' + esc(hotelize(x.n)) + '</span><span class="s" style="display:block;font-size:12px;color:var(--muted)">' + esc(hotelize(x.note)) + ' · ' + esc(x.v || '') + '</span>' +
         '<a href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(x.q || x.n) + '" target="_blank" rel="noopener" style="font-size:12px;font-weight:600">Maps ↗</a></span></div>';
@@ -364,7 +370,7 @@
     h += '<div class="card" style="gap:0">' + pts.map(function (p, i) {
       var prev = i > 0 ? pts[i - 1] : null;
       var url = prev ? 'https://www.google.com/maps/dir/?api=1&origin=' + prev.lat + ',' + prev.lng + '&destination=' + p.lat + ',' + p.lng + '&travelmode=transit' : 'https://www.google.com/maps/search/?api=1&query=' + p.lat + ',' + p.lng;
-      return '<div class="row"><span class="t">' + (i + 1) + '</span><a class="c" href="#detail/' + encodeURIComponent(p.key) + '" style="text-decoration:none;color:inherit"><span class="n">' + esc(hotelize(p.n)) + '</span><span class="s">' + esc(p.t.slice(6)) + '</span></a><a class="btn" style="min-height:40px" target="_blank" rel="noopener" href="' + url + '">Rute</a></div>';
+      return '<div class="row"><span class="t">' + (i + 1) + '</span><a class="c" href="#detail/' + encodeURIComponent(p.key) + '" style="text-decoration:none;color:inherit"><span class="n">' + esc(hotelize(p.n)) + '</span><span class="s">' + esc(p.t.slice(6)) + (prev ? ' · ' + distTxt(prev, p) : ' · titik awal hari') + '</span></a><a class="btn" style="min-height:40px" target="_blank" rel="noopener" href="' + url + '">Rute</a></div>';
     }).join('') + (pts.length ? '' : '<div class="empty">Tidak ada titik berkoordinat di hari ini.</div>') + '</div></div>';
     return h;
   }
@@ -405,44 +411,79 @@
 
   /* ------------------------------------------------------------ Budget */
   function planTotals() {
-    var t = { Transport: 0, 'Tiket & atraksi': 0, Makan: 0, Akomodasi: 0, 'Pesawat domestik': 0 };
+    var t = { Hotel: 0, 'Tiket & atraksi': 0, Makan: 0, Transport: 0, Pesawat: 0 };
     D.pts.forEach(function (p) {
       if (!p.t || p.k !== 'it' || !p.planc) return;
-      if (/\((H0\d)\)\s*$/.test(p.n)) { t.Akomodasi += (+p.planc[0] || 0) + (+p.planc[1] || 0) + (+p.planc[2] || 0); return; }
+      if (/\((H0\d)\)\s*$/.test(p.n)) { t.Hotel += (+p.planc[0] || 0) + (+p.planc[1] || 0) + (+p.planc[2] || 0); return; }
       t.Transport += +p.planc[0] || 0; t['Tiket & atraksi'] += +p.planc[1] || 0; t.Makan += +p.planc[2] || 0;
     });
-    (D.t.fixed || []).forEach(function (f) { t.Akomodasi += +f[2] || 0; });
-    ((D.t.bookings && D.t.bookings.anc) || []).forEach(function (a) { if (a.title.indexOf('✈') < 0) return; a.fields.forEach(function (f) { var m = f[0] === 'Biaya' && f[1].match(/≈\s*¥([\d.]+)/); if (m) t['Pesawat domestik'] += +m[1].replace(/\./g, ''); }); });
+    (D.t.fixed || []).forEach(function (f) { t.Hotel += +f[2] || 0; });
+    ((D.t.bookings && D.t.bookings.anc) || []).forEach(function (a) { if (a.title.indexOf('✈') < 0) return; a.fields.forEach(function (f) { var m = f[0] === 'Biaya' && f[1].match(/≈\s*¥([\d.]+)/); if (m) t.Pesawat += +m[1].replace(/\./g, ''); }); });
     return t;
   }
   function allExpenses() {
     var rows = SEXP.map(function (x) { return { id: x.appId || '', tanggal: x.tanggal, item: x.item, kategori: x.kategori, yen: x.yen, target: x.target, bayar: x.bayar, catatan: x.catatan, key: x.key, sumber: x.sumber }; });
     EXP.forEach(function (e) { if (!rows.some(function (r) { return r.id && r.id === e.id; })) rows.push({ id: e.id, tanggal: e.tanggal, item: e.item, kategori: e.kategori, yen: e.currency === 'IDR' ? e.nominal / D.fx : e.nominal, target: true, bayar: ({ cash: 'Tunai', cc: 'Kartu kredit', debit: 'Debit', ic: 'Suica/IC', qr: 'QR' })[e.bayar], catatan: e.catatan, key: e.key, sumber: 'App', pending: !e.synced }); });
-    rows.forEach(function (r) { if (r.bayar === 'Kartu kredit/debit') r.bayar = /\[Debit\]/.test(r.catatan) ? 'Debit' : 'Kartu kredit'; r.catatan = String(r.catatan || '').replace(/\[(CC|Debit)\]\s*/, ''); });
+    rows.forEach(function (r) { if (r.bayar === 'Kartu kredit/debit') r.bayar = /\[Debit\]/.test(r.catatan) ? 'Debit' : 'Kartu kredit'; r.catatan = String(r.catatan || '').replace(/\[(CC|Debit)\]\s*/, ''); var m = r.catatan.match(/\[kat:([^\]]+)\]/); if (m) { r.kategori = m[1]; r.catatan = r.catatan.replace(m[0], '').trim(); } if (KAT_OLD[r.kategori]) r.kategori = KAT_OLD[r.kategori]; if (KAT.indexOf(r.kategori) < 0) r.kategori = 'Lain-lain'; });
     return rows;
+  }
+  function rpBig(y) { return rp((y || 0) * D.fx); }
+  function rpJt(y) { var v = (y || 0) * D.fx; return v >= 1e6 ? 'Rp' + (v / 1e6).toFixed(1).replace('.', ',') + ' jt' : rp(v); }
+  function pie(vals) {
+    var tot = 0; vals.forEach(function (v) { tot += v[1]; });
+    var r = 54, C = 2 * Math.PI * r, off = 0, svg = '<svg viewBox="0 0 140 140" width="140" height="140" role="img" aria-label="Pie chart pengeluaran per kategori"><circle cx="70" cy="70" r="' + r + '" fill="none" stroke="#EEF1F6" stroke-width="26"/>';
+    if (tot > 0) vals.forEach(function (v) { var L = v[1] / tot * C; if (L <= 0) return; svg += '<circle cx="70" cy="70" r="' + r + '" fill="none" stroke="' + (KATCOL[v[0]] || '#B5BCCA') + '" stroke-width="26" stroke-dasharray="' + L.toFixed(2) + ' ' + (C - L).toFixed(2) + '" stroke-dashoffset="' + (-off).toFixed(2) + '" transform="rotate(-90 70 70)"/>'; off += L; });
+    return svg + '</svg>';
+  }
+  function insights(plan, ex, tp, ta, target) {
+    var out = [], today = tokyoMD().md, n = D.mds.length, idx = D.mds.indexOf(today), started = idx >= 0 || today > D.mds[n - 1];
+    var el = idx >= 0 ? idx + 1 : (today > D.mds[n - 1] ? n : 0), left = n - el;
+    var byK = {}; ex.forEach(function (r) { byK[r.kategori] = (byK[r.kategori] || 0) + r.yen; });
+    var room = Math.max(0, target - tp * 1.1);
+    if (tp * 1.1 > target) out.push(['bad', 'Plan + kontingensi 10% (' + rpBig(tp * 1.1) + ') sudah melewati target ' + rpBig(target) + '. Kurangi pos tiket/atraksi opsional sebelum berangkat.']);
+    else out.push(['ok', 'Plan + kontingensi 10% = ' + rpBig(tp * 1.1) + '. Ruang bebas di bawah target ' + rpBig(target) + ' tinggal ' + rpBig(room) + ' (' + yen(room) + ') untuk Purchase, Clothing, Souvenir, Data package dan Taxes, yang belum punya plan di artifact.']);
+    if (room > 0) out.push(['info', 'Usulan amplop (ESTIMASI, silakan ubah): Souvenir 35% ' + rpBig(room * .35) + ' · Clothing 25% ' + rpBig(room * .25) + ' · Purchase 25% ' + rpBig(room * .25) + ' · Data package 5% ' + rpBig(room * .05) + ' · Taxes 10% ' + rpBig(room * .10) + '.']);
+    var un = 0; UNPLANNED.forEach(function (k) { un += byK[k] || 0; });
+    if (un > 0 && room > 0) out.push([un > room ? 'bad' : un > room * .8 ? 'warn' : 'ok', 'Belanja tanpa plan sudah ' + rpBig(un) + ' = ' + Math.round(un / room * 100) + '% dari ruang bebas.' + (un > room * .8 ? ' Tahan belanja sampai hari terakhir (Akihabara/Ginza 7 Feb) supaya tidak dobel beli.' : '')]);
+    KAT.forEach(function (k) { var p = plan[k] || 0, a = byK[k] || 0; if (p && a > p) out.push(['bad', k + ' sudah ' + rpBig(a) + ', lewat plan ' + rpBig(p) + ' (+' + Math.round((a / p - 1) * 100) + '%).']); else if (p && a > p * .85) out.push(['warn', k + ' sudah ' + Math.round(a / p * 100) + '% dari plan.']); });
+    var vp = (plan.Transport || 0) + (plan['Tiket & atraksi'] || 0) + (plan.Makan || 0), va = (byK.Transport || 0) + (byK['Tiket & atraksi'] || 0) + (byK.Makan || 0);
+    if (el > 0) {
+      var pd = vp / n, ad = va / el;
+      out.push([ad > pd * 1.1 ? 'warn' : 'ok', 'Rata-rata harian transport + tiket + makan ' + rpBig(ad) + '/hari vs plan ' + rpBig(pd) + '/hari.' + (ad > pd * 1.1 && left > 0 ? ' Untuk ' + left + ' hari sisa, batasi ±' + rpBig(Math.max(0, (vp - va) / left)) + '/hari.' : '')]);
+      if (left > 0) out.push(['info', 'Sisa target ' + rpBig(target - ta) + ' untuk ' + left + ' hari = ' + rpBig((target - ta) / left) + '/hari (termasuk semua kategori).']);
+    } else if (!started) out.push(['info', 'Trip belum mulai. Saat di Jepang, catat pengeluaran setiap malam di hotel supaya insight harian akurat.']);
+    var cc = ex.filter(function (r) { return r.bayar === 'Kartu kredit'; }).reduce(function (s, r) { return s + r.yen; }, 0);
+    if (ta > 0 && cc / ta > .5) out.push(['info', 'Lebih dari separuh pengeluaran pakai kartu kredit. Kurs kartu dan biaya bank bisa berbeda dari kurs acuan Rp' + String(D.fx).replace('.', ',') + ' (ASUMSI selisih ±1–3%). Bayar dalam yen, jangan pilih konversi rupiah (DCC) di mesin EDC.']);
+    if ((byK.Purchase || 0) + (byK.Clothing || 0) + (byK.Souvenir || 0) > 0 || !started) out.push(['info', 'Tax-free sejak 1 Nov 2026 memakai sistem refund: bayar harga penuh termasuk pajak 10%, refund setelah barang dicek bea cukai saat keluar dari Haneda 10 Feb. Simpan struk, bawa paspor saat belanja, dan jangan buka barang consumable sebelum pulang. Sumber: JNTO japan.travel.']);
+    return out;
   }
   function vBudget() {
     var nd = needData(); if (nd) return nd;
     var plan = planTotals(), ex = allExpenses().filter(function (r) { return r.target !== false; });
     var tp = 0; Object.keys(plan).forEach(function (k) { tp += plan[k]; });
     var ta = ex.reduce(function (s, r) { return s + (r.yen || 0); }, 0), target = 1000000, kont = 0.1;
+    var byK = {}; ex.forEach(function (r) { byK[r.kategori] = (byK[r.kategori] || 0) + r.yen; });
+    var mode = UI.pie || (ta > 0 ? 'aktual' : 'plan'), src = mode === 'plan' ? plan : byK;
+    var cats = KAT.concat(byK['Lain-lain'] ? ['Lain-lain'] : []), vals = cats.map(function (k) { return [k, src[k] || 0]; }), vt = 0; vals.forEach(function (v) { vt += v[1]; });
     var h = hdr('Budget keluarga · kurs Rp' + String(D.fx).replace('.', ',') + '/¥', 'Budget') + '<div class="wrap">';
-    h += '<div class="card"><p class="lbl">Ringkasan</p><div class="grid2"><div><p class="sub">Plan (ESTIMASI)</p><p class="big num">' + yen(tp) + '</p><p class="small">' + rp(tp * D.fx) + '</p></div><div><p class="sub">Aktual</p><p class="big num">' + yen(ta) + '</p><p class="small">' + rp(ta * D.fx) + '</p></div></div>' +
+    h += '<div class="card"><p class="lbl">Ringkasan</p><div class="grid2"><div><p class="sub">Plan (ESTIMASI)</p><p class="big num">' + rpJt(tp) + '</p><p class="small num">' + rpBig(tp) + ' · ' + yen(tp) + '</p></div><div><p class="sub">Aktual</p><p class="big num">' + rpJt(ta) + '</p><p class="small num">' + rpBig(ta) + ' · ' + yen(ta) + '</p></div></div>' +
       '<div class="bar"><i class="' + (ta > target ? 'over' : '') + '" style="width:' + Math.min(100, ta / target * 100).toFixed(1) + '%"></i></div>' +
-      '<p class="sub num">Target ' + yen(target) + ' · plan + kontingensi 10% = ' + yen(tp * (1 + kont)) + ' · sisa target setelah aktual ' + yen(target - ta) + '</p>' +
+      '<p class="sub num">Target ' + rpBig(target) + ' (' + yen(target) + ') · plan + kontingensi 10% = ' + rpBig(tp * (1 + kont)) + ' · sisa target ' + rpBig(target - ta) + '</p>' +
       '<p class="small">Plan = biaya per kegiatan dari artifact + hotel + pesawat domestik. Tiket pesawat Indonesia di luar target.</p></div>';
     h += '<a class="btn pri" href="#budget/new/">+ Catat pengeluaran</a>';
-    h += '<div class="card"><p class="lbl">Per kategori (plan vs aktual)</p>' + KAT.map(function (k) {
-      var p = plan[k] || 0, a = ex.filter(function (r) { return r.kategori === k; }).reduce(function (s, r) { return s + r.yen; }, 0);
-      if (!p && !a) return '';
-      return '<div style="display:flex;justify-content:space-between;gap:8px;font-size:14px"><span>' + esc(k) + '</span><span class="num">' + yen(a) + ' / ' + yen(p) + '</span></div><div class="bar"><i class="' + (a > p && p ? 'over' : '') + '" style="width:' + (p ? Math.min(100, a / p * 100) : (a ? 100 : 0)).toFixed(1) + '%"></i></div>';
+    h += '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><p class="lbl">Komposisi per kategori</p><span style="display:flex;gap:6px"><button class="chip" style="min-height:34px;padding:4px 12px" data-act="pie" data-v="plan" aria-pressed="' + (mode === 'plan') + '">Plan</button><button class="chip" style="min-height:34px;padding:4px 12px" data-act="pie" data-v="aktual" aria-pressed="' + (mode === 'aktual') + '">Aktual</button></span></div>' +
+      '<div class="piewrap">' + pie(vals) + '<div class="legend">' + (vt ? vals.filter(function (v) { return v[1] > 0; }).sort(function (a, b) { return b[1] - a[1]; }).map(function (v) { return '<div><i style="background:' + (KATCOL[v[0]] || '#B5BCCA') + '"></i><span>' + esc(v[0]) + '</span><b class="num">' + Math.round(v[1] / vt * 100) + '%</b></div>'; }).join('') : '<p class="sub">Belum ada transaksi. Pilih Plan untuk melihat komposisi rencana.</p>') + '</div></div></div>';
+    h += '<div class="card"><p class="lbl">Per kategori (aktual / plan)</p>' + cats.map(function (k) {
+      var p = plan[k] || 0, a = byK[k] || 0;
+      return '<div style="display:flex;justify-content:space-between;gap:8px;font-size:14px;align-items:baseline"><span><i class="dot" style="background:' + KATCOL[k] + '"></i>' + esc(k) + '</span><span class="num" style="text-align:right">' + rpBig(a) + ' / ' + (p ? rpBig(p) : '<span class="small">tanpa plan</span>') + '<br><span class="small">' + yen(a) + (p ? ' / ' + yen(p) : '') + '</span></span></div><div class="bar"><i class="' + (a > p && p ? 'over' : '') + '" style="width:' + (p ? Math.min(100, a / p * 100) : (a ? 100 : 0)).toFixed(1) + '%"></i></div>';
     }).join('') + '</div>';
+    h += '<div class="card"><p class="lbl">Insight & rekomendasi</p>' + insights(plan, ex, tp, ta, target).map(function (x) { return '<div class="ins ' + x[0] + '">' + esc(x[1]) + '</div>'; }).join('') + '<p class="small">Dihitung otomatis dari plan dan transaksi di app. Angka plan = ESTIMASI dari artifact.</p></div>';
     var bySrc = {}; ex.forEach(function (r) { var k = r.bayar || 'Lainnya'; bySrc[k] = (bySrc[k] || 0) + r.yen; });
-    h += '<div class="card"><p class="lbl">Sumber dana</p>' + (Object.keys(bySrc).length ? Object.keys(bySrc).map(function (k) { return '<div class="kv"><span class="k">' + esc(k) + '</span><span class="v num">' + yen(bySrc[k]) + ' · ' + rp(bySrc[k] * D.fx) + '</span></div>'; }).join('') : '<p class="sub">Belum ada transaksi.</p>') + '</div>';
+    h += '<div class="card"><p class="lbl">Sumber dana</p>' + (Object.keys(bySrc).length ? Object.keys(bySrc).map(function (k) { return '<div class="kv"><span class="k">' + esc(k) + '</span><span class="v num">' + rpBig(bySrc[k]) + ' · ' + yen(bySrc[k]) + '</span></div>'; }).join('') : '<p class="sub">Belum ada transaksi.</p>') + '</div>';
     var list = allExpenses().slice().sort(function (a, b) { return String(b.tanggal).localeCompare(String(a.tanggal)); }).slice(0, 40);
     h += '<div class="card" style="gap:0"><p class="lbl" style="margin-bottom:4px">Transaksi terakhir</p>' + (list.length ? list.map(function (r) {
       var p = r.key && D.byKey[r.key];
-      return '<div class="row"><span class="t" style="font-size:12px">' + esc(r.tanggal ? r.tanggal.slice(8) + '/' + r.tanggal.slice(5, 7) : '—') + '</span><span class="c"><span class="n">' + esc(hotelize(r.item)) + '</span><span class="s">' + esc(r.kategori || '') + ' · ' + esc(r.bayar || '') + (p ? ' · ' + esc(hotelize(p.n)) : '') + (r.catatan ? ' · ' + esc(r.catatan) : '') + (r.pending ? ' · menunggu sinyal' : '') + (r.target === false ? ' · di luar target' : '') + '</span></span><span class="num" style="font-weight:700">' + yen(r.yen) + '</span></div>';
+      return '<div class="row"><span class="t" style="font-size:12px">' + esc(r.tanggal ? r.tanggal.slice(8) + '/' + r.tanggal.slice(5, 7) : '—') + '</span><span class="c"><span class="n">' + esc(hotelize(r.item)) + '</span><span class="s">' + esc(r.kategori || '') + ' · ' + esc(r.bayar || '') + (p ? ' · ' + esc(hotelize(p.n)) : '') + (r.catatan ? ' · ' + esc(r.catatan) : '') + (r.pending ? ' · menunggu sinyal' : '') + (r.target === false ? ' · di luar target' : '') + '</span></span><span class="num" style="font-weight:700;text-align:right">' + rpBig(r.yen) + '<br><span class="small" style="font-weight:400">' + yen(r.yen) + '</span></span></div>';
     }).join('') : '<p class="sub">Belum ada transaksi.</p>') + '</div></div>';
     return h;
   }
@@ -452,7 +493,7 @@
     var today = tokyoMD();
     if (!calc || calc.key !== key) {
       var p = key && D.byKey[key];
-      calc = { key: key || '', expr: '', cur: 'JPY', kat: p && p.planc ? (['Transport', 'Tiket & atraksi', 'Makan'][p.planc.indexOf(Math.max.apply(null, p.planc))] || 'Lain-lain') : 'Makan', bayar: 'cash', catatan: '', tanggal: p && p.t ? '2027-' + p.t.slice(0, 5) : today.iso, item: p ? hotelize(p.n) : '' };
+      calc = { key: key || '', expr: '', cur: 'JPY', kat: p && p.planc ? (['Transport', 'Tiket & atraksi', 'Makan'][p.planc.indexOf(Math.max.apply(null, p.planc))] || 'Purchase') : 'Makan', bayar: 'cash', catatan: '', tanggal: p && p.t ? '2027-' + p.t.slice(0, 5) : today.iso, item: p ? hotelize(p.n) : '' };
     }
     var v = evalExpr(calc.expr), other = calc.cur === 'JPY' ? rp(v * D.fx) : yen(v / D.fx);
     var md = calc.tanggal.slice(5), opts = (D.days[md] || []).map(function (p) { return '<option value="' + esc(p.key) + '"' + (p.key === calc.key ? ' selected' : '') + '>' + esc(p.t.slice(6) + ' ' + hotelize(p.n)) + '</option>'; }).join('');
@@ -638,6 +679,7 @@
     if (a === 'sync') { sync(); return; }
     if (a === 'setup') { openSetup(); return; }
     if (a === 'filter') { UI.filter = v; lsSet(K.ui, UI); render(); return; }
+    if (a === 'pie') { UI.pie = v; lsSet(K.ui, UI); render(); return; }
     if (a === 'sup') { UI.sup = !UI.sup; lsSet(K.ui, UI); render(); return; }
     if (a === 'day') { var md = b.getAttribute('data-md'); UI.open[md] = !(b.getAttribute('aria-expanded') === 'true'); lsSet(K.ui, UI); render(); return; }
     if (a === 'done') { var k = b.getAttribute('data-key'); setSv('done/' + k, !sv('done/' + k)); render(); return; }
