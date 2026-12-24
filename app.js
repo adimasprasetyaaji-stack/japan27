@@ -6,7 +6,7 @@
  */
 (function () {
   'use strict';
-  var APP_VERSION = '2026.12.20-4';
+  var APP_VERSION = '2026.12.24-1';
   var K = { cfg: 'jp27_api_cfg_v1', dev: 'jp27_device_v1', trip: 'jp27_trip_v2', state: 'jp27_state_v2', queue: 'jp27_queue_v2', exp: 'jp27_expenses_v2', srvExp: 'jp27_srv_expenses_v2', ui: 'jp27_ui_v2' };
   var TZ = 'Asia/Tokyo';
   var KAT = ['Hotel', 'Tiket & atraksi', 'Makan', 'Transport', 'Pesawat', 'Purchase', 'Data package', 'Clothing', 'Souvenir', 'Taxes'];
@@ -207,18 +207,24 @@
       net.err = e.message; logSync('Gagal: ' + e.message); if (e.code === 'auth') openSetup('Token ditolak server. Tempel kode setup yang baru.');
     }).then(function () { net.busy = false; renderBadge(); prefetch(); if (conflicts.length) showConflict(); else render(); });
   }
+  /* id Drive yang filenya sudah ada di HP ini */
+  var HAVE = {};
+  function loadHave() { return fall().then(function (files) { files.forEach(function (f) { if (f.rid && f.blob) HAVE[f.rid] = true; }); }).catch(function () {}); }
   /* unduh foto/PDF dari HP lain agar bisa dibuka offline */
   function prefetch() {
     if (!cfg || !navigator.onLine) return;
     var want = [];
     Object.keys(S.items || {}).forEach(function (p) { if (/^(photos|pdfs)\//.test(p)) (S.items[p].value || []).forEach(function (x) { if (x && x.rid) want.push(x); }); });
+    var bp = (D && D.t.bookingPdfs) || {}; Object.keys(bp).forEach(function (k) { bp[k].forEach(function (x) { if (x.rid) want.unshift(x); }); });
     fall().then(function (files) {
       var have = {}; files.forEach(function (f) { if (f.rid && f.blob) have[f.rid] = true; });
-      want.filter(function (x) { return !have[x.rid]; }).slice(0, 6).reduce(function (pp, x) {
+      HAVE = have;
+      var todo = want.filter(function (x, i) { return !have[x.rid] && want.findIndex(function (y) { return y.rid === x.rid; }) === i; }).slice(0, 20);
+      todo.reduce(function (pp, x) {
         return pp.then(function () { return api(cfg, 'getFile', { id: x.rid }, 120000); }).then(function (r) {
-          return fput({ lid: x.lid || ('r-' + x.rid), rid: x.rid, name: r.name, mime: r.mime, blob: b64ToBlob(r.base64, r.mime), kind: /pdf/.test(r.mime) ? 'pdf' : 'photo' });
+          return fput({ lid: x.lid || ('r-' + x.rid), rid: x.rid, name: r.name, mime: r.mime, blob: b64ToBlob(r.base64, r.mime), kind: /pdf/.test(r.mime) ? 'pdf' : 'photo' }).then(function () { HAVE[x.rid] = true; });
         }).catch(function () {});
-      }, Promise.resolve());
+      }, Promise.resolve()).then(function () { if (todo.length && location.hash.indexOf('#booking') === 0 && $('#modal').hidden) render(); });
     });
   }
   function showConflict() {
@@ -546,9 +552,11 @@
   }
 
   /* ------------------------------------------------------------ Booking */
+  /* PDF bawaan data trip (Drive) + PDF yang dilampirkan dari HP */
+  function pdfsOf(bkey) { return ((D && D.t.bookingPdfs && D.t.bookingPdfs[bkey]) || []).concat(sv('pdfs/' + bkey) || []); }
   function pdfList(bkey) {
-    var list = sv('pdfs/' + bkey) || [];
-    return list.map(function (x, i) { return '<button class="pdf" data-act="openpdf" data-bkey="' + esc(bkey) + '" data-i="' + i + '"><span class="ic">' + (/pdf/i.test(x.mime || x.name) ? 'PDF' : 'IMG') + '</span><span class="nm">' + esc(x.name) + '</span><span class="of">' + (x.rid ? '✓ tersimpan' : 'menunggu sinyal') + '</span></button>'; }).join('') +
+    var list = pdfsOf(bkey);
+    return list.map(function (x, i) { return '<button class="pdf" data-act="openpdf" data-bkey="' + esc(bkey) + '" data-i="' + i + '"><span class="ic">' + (/pdf/i.test(x.mime || x.name) ? 'PDF' : 'IMG') + '</span><span class="nm">' + esc(x.name) + '</span><span class="of">' + (!x.rid ? 'menunggu sinyal' : x.lid || HAVE[x.rid] ? '✓ tersimpan' : 'ketuk untuk unduh') + '</span></button>'; }).join('') +
       '<label class="pdf" style="justify-content:center;color:var(--navy);font-weight:700;font-size:13px">+ Lampirkan PDF<input type="file" accept="application/pdf,image/*" hidden data-act="addpdf" data-bkey="' + esc(bkey) + '"></label>';
   }
   function vBooking() {
@@ -561,6 +569,10 @@
         '<div class="grid2">' + (tel ? '<a class="btn" href="tel:' + esc(tel[1].replace(/[^\d+]/g, '')) + '">Telepon hotel</a>' : '<span></span>') + '<a class="btn ghost" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(hot.addr || hot.name) + '">Buka peta</a></div>' +
         (hot.code ? pdfList('bk-' + hid(hot.title)) : '') + '</div>';
     }
+    (D.t.dokumen || []).forEach(function (a) {
+      h += '<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span class="lbl">Dokumen perjalanan</span><span class="st go">' + esc(a.tag) + '</span></div><p class="ti">' + esc(a.title) + '</p><p class="sub">' + esc(a.sub) + '</p>' +
+        a.fields.map(function (f) { return '<div class="kv"><span class="k">' + esc(f[0]) + '</span><span class="v">' + esc(f[1]) + '</span></div>'; }).join('') + pdfList('bk-' + hid(a.title)) + '</div>';
+    });
     var B = D.t.bookings || {};
     (B.anc || []).forEach(function (a) {
       var isHotel = a.title.indexOf('⚓') >= 0, code = (a.title.match(/H0\d/) || [''])[0], nm = isHotel && D.hotels[code] ? D.hotels[code].name : '';
@@ -972,7 +984,7 @@
         if (g) return g;
         if (!cfg || !navigator.onLine || !x.rid) return null;
         toast('Mengunduh file…');
-        return api(cfg, 'getFile', { id: x.rid }, 120000).then(function (r) { var rec = { lid: x.lid || ('r-' + x.rid), rid: x.rid, name: r.name, mime: r.mime, blob: b64ToBlob(r.base64, r.mime), kind: /pdf/.test(r.mime) ? 'pdf' : 'photo' }; return fput(rec); });
+        return api(cfg, 'getFile', { id: x.rid }, 120000).then(function (r) { var rec = { lid: x.lid || ('r-' + x.rid), rid: x.rid, name: r.name, mime: r.mime, blob: b64ToBlob(r.base64, r.mime), kind: /pdf/.test(r.mime) ? 'pdf' : 'photo' }; return fput(rec).then(function (z) { HAVE[x.rid] = true; return z; }); });
       });
     }).then(function (f) {
       if (!f) { toast('File belum ada di HP ini. Buka lagi saat ada sinyal.'); return; }
@@ -1082,7 +1094,7 @@
     if (a === 'day') { var md = b.getAttribute('data-md'); UI.open[md] = !(b.getAttribute('aria-expanded') === 'true'); lsSet(K.ui, UI); render(); return; }
     if (a === 'done') { var k = b.getAttribute('data-key'); setSv('done/' + k, !sv('done/' + k)); render(); return; }
     if (a === 'photo') { var list = sv('photos/' + b.getAttribute('data-key')) || [], x = list[+b.getAttribute('data-i')]; if (x) openFile(x, x.note || x.name); return; }
-    if (a === 'openpdf') { var l2 = sv('pdfs/' + b.getAttribute('data-bkey')) || [], y = l2[+b.getAttribute('data-i')]; if (y) openFile(y, y.name); return; }
+    if (a === 'openpdf') { var l2 = pdfsOf(b.getAttribute('data-bkey')), y = l2[+b.getAttribute('data-i')]; if (y) openFile(y, y.name); return; }
     if (a === 'phrase') { showPhrase(+b.getAttribute('data-g'), +b.getAttribute('data-i')); return; }
     if (a === 'goto') { location.hash = v; return; }
     if (a === 'detail') { location.hash = '#detail/' + encodeURIComponent(b.getAttribute('data-key')); return; }
@@ -1142,5 +1154,6 @@
 
   if ('serviceWorker' in navigator) window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
   build(); render();
+  loadHave().then(function () { if (location.hash.indexOf('#booking') === 0 && $('#modal').hidden) render(); });
   if (!cfg) openSetup(); else sync();
 })();
