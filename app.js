@@ -418,8 +418,8 @@
     h += '<div class="card" style="gap:0"><div class="kv"><span class="k">Biaya plan</span><span class="v num">Transport ' + yen(c[0]) + ' · tiket ' + yen(c[1]) + ' · makan ' + yen(c[2]) + ' <span class="small">(keluarga, ESTIMASI)</span>' + ((D.t.plannote || {})[p.n] ? '<br><span class="small">' + esc(hotelize(D.t.plannote[p.n])) + '</span>' : '') + '</span></div>' +
       '<div class="kv"><span class="k">Aktual</span><span class="v num">' + (ex.length ? yen(act) + ' · ' + rp(act * D.fx) + ' · ' + ex.length + ' transaksi' + (ex.some(function (x) { return x.pending; }) ? ' (sebagian menunggu sinyal)' : '') : '<span class="small">Belum dicatat</span>') + '</span></div></div>';
     h += '<a class="btn pri" href="#budget/new/' + encodeURIComponent(key) + '">' + ic('wallet') + ' Catat pengeluaran</a>';
-    h += '<div class="btnrow">' + (pv ? '<button class="btn" data-act="detail" data-key="' + esc(pv.key) + '" style="justify-content:flex-start;text-align:left;font-size:12.5px">' + ic('left') + '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(hotelize(pv.n)) + '</span></button>' : '<span></span>') +
-      (nx ? '<button class="btn" data-act="detail" data-key="' + esc(nx.key) + '" style="justify-content:flex-end;text-align:right;font-size:12.5px"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(hotelize(nx.n)) + '</span>' + ic('right') + '</button>' : '<span></span>') + '</div>';
+    h += '<div class="btnrow"><button class="btn nav2" ' + (pv ? 'data-act="detail" data-key="' + esc(pv.key) + '" aria-label="Sebelumnya: ' + esc(hotelize(pv.n)) + '"' : 'disabled') + '>' + ic('left') + ' Sebelumnya</button>' +
+      '<button class="btn nav2" ' + (nx ? 'data-act="detail" data-key="' + esc(nx.key) + '" aria-label="Berikutnya: ' + esc(hotelize(nx.n)) + '"' : 'disabled') + '>Berikutnya ' + ic('right') + '</button></div>';
     return h + '</div>';
   }
   function openDetail(key) {
