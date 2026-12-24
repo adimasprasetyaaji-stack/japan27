@@ -2,7 +2,7 @@
  * - App shell (HTML/JS/ikon) disimpan agar app terbuka instan & tanpa sinyal.
  * - Font Google disimpan saat pertama dipakai.
  * - Panggilan API Apps Script TIDAK pernah disimpan di sini (data trip, foto, dan PDF dikelola app di localStorage/IndexedDB). */
-var VERSION = 'jp27-v2026.12.24-1';
+var VERSION = 'jp27-v2026.12.24-2';
 var SHELL = ['./', './index.html', './app.js', './app.css', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 
