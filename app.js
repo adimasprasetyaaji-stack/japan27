@@ -6,7 +6,7 @@
  */
 (function () {
   'use strict';
-  var APP_VERSION = '2026.12.25-1';
+  var APP_VERSION = '2026.12.25-2';
   var K = { cfg: 'jp27_api_cfg_v1', dev: 'jp27_device_v1', trip: 'jp27_trip_v2', state: 'jp27_state_v2', queue: 'jp27_queue_v2', exp: 'jp27_expenses_v2', srvExp: 'jp27_srv_expenses_v2', ui: 'jp27_ui_v2' };
   var TZ = 'Asia/Tokyo';
   var KAT = ['Hotel', 'Tiket & atraksi', 'Makan', 'Transport', 'Pesawat', 'Purchase', 'Data package', 'Clothing', 'Souvenir', 'Taxes'];
@@ -203,6 +203,8 @@
         }); lsSet(K.queue, Q);
       });
     });
+    // kiriman yang ditolak server tidak boleh menahan data terbaru; galatnya tetap dilaporkan di akhir
+    var late = null; p = p.catch(function (e) { if (e.code === 'auth' || /^(Offline|Waktu habis)/.test(e.message)) throw e; late = e; });
     // 4. ambil data terbaru
     p = p.then(function () {
       return api(cfg, 'getTripData', { since: T ? T.version : '' }, 45000).then(function (r) {
@@ -211,7 +213,7 @@
       });
     }).then(function () { return api(cfg, 'getState', {}).then(function (st) { S = st || S; lsSet(K.state, S); }); })
       .then(function () { return api(cfg, 'getExpenses', {}).then(function (r) { SEXP = r.rows || []; lsSet(K.srvExp, SEXP); EXP.forEach(function (e) { if (e.synced && SEXP.some(function (x) { return x.appId === e.id; })) e.inSheet = true; }); EXP = EXP.filter(function (e) { return !e.inSheet; }); lsSet(K.exp, EXP); }); });
-    return p.then(function () { net.last = nowISO(); logSync('Berhasil'); }, function (e) {
+    return p.then(function () { if (late) throw late; }).then(function () { net.last = nowISO(); logSync('Berhasil'); }, function (e) {
       net.err = e.message; logSync('Gagal: ' + e.message); if (e.code === 'auth') openSetup('Token ditolak server. Tempel kode setup yang baru.');
     }).then(function () { net.busy = false; renderBadge(); prefetch(); if (conflicts.length) showConflict(); else render(); if (Q.some(function (q) { return q.type === 'state' && !Array.isArray(q.value); }) && !net.err) soon(); });
   }
@@ -953,7 +955,7 @@
   function logSync(t) { LOG.unshift({ at: nowISO(), t: t }); LOG = LOG.slice(0, 15); lsSet('jp27_log_v1', LOG); }
   function heartbeat() {
     var last = (sv('dev/' + dev.id) || {}).at;
-    if (last && Date.now() - new Date(last).getTime() < 10 * 60000 && (sv('dev/' + dev.id) || {}).name === dev.name) return;
+    if (last && Date.now() - new Date(last).getTime() < 10 * 60000 && (sv('dev/' + dev.id) || {}).name === dev.name && (sv('dev/' + dev.id) || {}).v === APP_VERSION) return;
     var ex = null; Q.forEach(function (q) { if (q.path === 'dev/' + dev.id) ex = q; });
     if (ex) { ex.value = { name: dev.name, at: nowISO(), v: APP_VERSION }; ex.at = nowISO(); lsSet(K.queue, Q); return; }
     Q.push({ type: 'state', id: uid(), path: 'dev/' + dev.id, value: { name: dev.name, at: nowISO(), v: APP_VERSION }, base: S.items && S.items['dev/' + dev.id] ? S.items['dev/' + dev.id].at : null, by: dev.id, byName: dev.name, at: nowISO(), force: true });
@@ -1308,7 +1310,28 @@
   });
   document.addEventListener('input', function (e) { var t = e.target; if (t.getAttribute('data-act') === 'f' && calc) calc[t.getAttribute('data-f')] = t.value; });
 
-  if ('serviceWorker' in navigator) window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+  /* Versi baru: sw.js memberi kabar setelah semua file barunya tersimpan. Layar dimuat ulang sendiri kalau belum
+   * disentuh; kalau sedang dipakai, tunggu sampai app ditinggal, atau ketuk tombol di pesan. */
+  if (/[?&]v=/.test(location.search)) history.replaceState(null, '', location.pathname + location.hash);
+  if ('serviceWorker' in navigator) (function () {
+    var used = false, fresh = false, reg = null, seen = 0;
+    ['pointerdown', 'keydown'].forEach(function (n) { window.addEventListener(n, function () { used = true; }, true); });
+    var load = function () { fresh = false; location.reload(); };
+    var ready = function () {
+      if (net.busy) { setTimeout(function () { if (fresh) ready(); }, 1000); return; }
+      if (!used || document.hidden) load(); else toast('Versi baru siap', 'Muat', load);
+    };
+    navigator.serviceWorker.addEventListener('message', function (e) {
+      if (!e.data || e.data.t !== 'jp27-baru') return;
+      if (e.ports && e.ports[0]) e.ports[0].postMessage('ok');
+      if (e.data.v === 'jp27-v' + APP_VERSION) return;
+      fresh = true; ready();
+    });
+    var check = function () { if (!reg || !navigator.onLine || Date.now() - seen < 60000) return; seen = Date.now(); reg.update().catch(function () {}); };
+    document.addEventListener('visibilitychange', function () { if (document.hidden) { if (fresh && !net.busy) load(); } else { used = false; check(); } });
+    window.addEventListener('online', check);
+    window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function (r) { reg = r; seen = Date.now(); }).catch(function () {}); });
+  })();
   build(); render();
   loadHave().then(function () { if (location.hash.indexOf('#booking') === 0 && $('#modal').hidden) render(); });
   if (!cfg) openSetup(); else sync();
