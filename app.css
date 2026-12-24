@@ -91,7 +91,7 @@ textarea{min-height:64px;resize:vertical}
 .tabs a svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2}
 .tabs a[aria-current=page]{color:var(--pri);font-weight:700}
 .modal{position:fixed;inset:0;z-index:50;background:rgba(15,20,32,.55);display:flex;flex-direction:column;justify-content:flex-end}
-.sheet{background:var(--bg);border-radius:24px 24px 0 0;animation:sheetUp .45s var(--spr) both;padding:12px 16px calc(16px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:10px;max-height:92vh;overflow:auto}
+.sheet{background:var(--bg);border-radius:24px 24px 0 0;animation:sheetUp .45s var(--spr) both;padding:12px 16px calc(16px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:10px;max-height:92vh;overflow-x:hidden;overflow-y:auto;overflow-wrap:anywhere}
 .sheet.tall{height:92vh}
 .sheet .grab{width:40px;height:4px;border-radius:2px;background:var(--line2);align-self:center}
 .sheet .hd{display:flex;align-items:center;gap:8px}
@@ -196,7 +196,7 @@ button,a.btn{transition:transform .4s var(--spr)}
 .dsheet .dtop h2{margin:0;font-size:21px;line-height:1.25}
 .dsheet .x2{width:40px;height:40px;border-radius:50%;border:0;background:rgba(255,255,255,.14);color:#fff;display:flex;align-items:center;justify-content:center}
 .dsheet .in{padding:12px;display:flex;flex-direction:column;gap:10px}
-.btnrow{display:flex;gap:8px}.btnrow>*{flex:1}
+.btnrow{display:flex;gap:8px}.btnrow>*{flex:1 1 0;min-width:0}.btn.nav2{font-size:13px;padding:0 8px}
 .btn.okfill{background:var(--ok);border:0;color:#fff}
 .from{background:#fff;border-radius:16px;padding:12px 14px;display:flex;gap:10px;align-items:flex-start}
 .from .sq{width:36px;height:36px;border-radius:10px;background:var(--prisoft);color:var(--pri);display:flex;align-items:center;justify-content:center;flex:none}
