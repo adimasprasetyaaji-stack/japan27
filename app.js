@@ -6,7 +6,7 @@
  */
 (function () {
   'use strict';
-  var APP_VERSION = '2026.12.24-4';
+  var APP_VERSION = '2026.12.25-1';
   var K = { cfg: 'jp27_api_cfg_v1', dev: 'jp27_device_v1', trip: 'jp27_trip_v2', state: 'jp27_state_v2', queue: 'jp27_queue_v2', exp: 'jp27_expenses_v2', srvExp: 'jp27_srv_expenses_v2', ui: 'jp27_ui_v2' };
   var TZ = 'Asia/Tokyo';
   var KAT = ['Hotel', 'Tiket & atraksi', 'Makan', 'Transport', 'Pesawat', 'Purchase', 'Data package', 'Clothing', 'Souvenir', 'Taxes'];
@@ -30,8 +30,10 @@
   function distTxt(a, b) { var d = distM(a, b); if (d == null) return ''; return '± ' + (d < 1000 ? (Math.round(d / 10) * 10) + ' m' : (d < 10000 ? (d / 1000).toFixed(1).replace('.', ',') : Math.round(d / 1000).toLocaleString('id-ID')) + ' km') + ' dari lokasi sebelumnya'; }
   function hid(s) { var x = 5381; for (var i = 0; i < s.length; i++) { var c = s.codePointAt(i); if (c > 0xffff) i++; x = ((x << 5) + x + c) >>> 0; } return 'b' + x.toString(36); }
   function nowISO() { return new Date().toISOString(); }
+  function dateIn(tz) { return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); }
+  function zone() { var m = D && D.mds, id = 'Asia/Jakarta'; return m && m.length && (dateIn(id) < '2027-' + m[0] || dateIn(TZ) > '2027-' + m[m.length - 1]) ? id : TZ; }
   function tokyoMD() {
-    var p = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+    var p = new Intl.DateTimeFormat('en-CA', { timeZone: zone(), year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
     var o = {}; p.forEach(function (x) { o[x.type] = x.value; });
     return { iso: o.year + '-' + o.month + '-' + o.day, md: o.month + '-' + o.day };
   }
@@ -307,7 +309,7 @@
   function gmap(q) { return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q); }
   function gdir(a, b) { return a && a.lat ? 'https://www.google.com/maps/dir/?api=1&origin=' + a.lat + ',' + a.lng + '&destination=' + b.lat + ',' + b.lng + '&travelmode=transit' : 'https://www.google.com/maps/search/?api=1&query=' + b.lat + ',' + b.lng; }
   function dayNo(md) { return D.mds.indexOf(md) + 1; }
-  function nowHM() { var p = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()); return p.replace(/^24/, '00'); }
+  function nowHM() { var p = new Intl.DateTimeFormat('en-GB', { timeZone: zone(), hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()); return p.replace(/^24/, '00'); }
   /* status kegiatan: done | miss (jamnya lewat, belum dicentang) | todo */
   function stOf(p) {
     if (sv('done/' + p.key)) return 'done';
@@ -1121,7 +1123,10 @@
       }).catch(function (e) { throw new Error(/^Pembaca/.test(e && e.message) ? e.message : 'PDF ini tidak bisa digambar di sini. Pakai tombol Buka berkas asli.'); });
     });
   }
-  function actName(k) { var p = D && D.byKey[k]; return p ? hotelize(p.n) : ''; }
+  function actName(k) {
+    var p = D && D.byKey[k]; if (p) return hotelize(p.n);
+    var o = null; ((D && D.t.layar && D.t.layar.Main) || []).some(function (d) { return d.it.some(function (x) { if (x.id === k) o = x; return !!o; }); }); return o ? o.n : '';
+  }
   /* satu baris yang bisa dibaca untuk tiap perubahan */
   function descr(path, v) {
     var a = path.split('/'), w = a[0], k = a.slice(1).join('/'), LBN = { konten: 'Reels', vlog: 'Video panjang', foto: 'Foto', tips: 'Tips', halal: 'Halal', toilet: 'Toilet', koper: 'Koper', frasa: 'Frasa' };

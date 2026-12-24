@@ -178,6 +178,7 @@
 .ix .co-menara{offset-path:path("M-30 210 H 430")}
 .ix .co-sihir{offset-path:path("M-40 212 H 440")}
 .ix .co-pulang{offset-path:path("M-20 208 C 60 208 130 206 190 184 S 320 116 430 84")}
+.ix .co-berangkat{offset-path:path("M-20 208 C 60 208 130 206 190 184 S 320 116 430 84")}
 .ix .co-coaster{offset-path:path("M-20 214 C 30 214 44 146 88 146 S 134 208 176 208 S 214 132 250 132 S 288 184 250 190 S 208 146 256 122 S 326 84 350 136 S 384 196 420 196");width:34px;height:20px}
 .ix .hero{position:relative;overflow:hidden;color:#fff;height:calc(236px + env(safe-area-inset-top,0px));padding-top:env(safe-area-inset-top,0px);box-sizing:border-box}
 .ix .hero.tall{height:calc(266px + env(safe-area-inset-top,0px))}
