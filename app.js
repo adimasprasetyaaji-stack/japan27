@@ -6,7 +6,7 @@
  */
 (function () {
   'use strict';
-  var APP_VERSION = '2026.12.25-7';
+  var APP_VERSION = '2026.12.25-8';
   var K = { cfg: 'jp27_api_cfg_v1', dev: 'jp27_device_v1', trip: 'jp27_trip_v2', state: 'jp27_state_v2', queue: 'jp27_queue_v2', exp: 'jp27_expenses_v2', srvExp: 'jp27_srv_expenses_v2', expEd: 'jp27_exp_edit_v1', ui: 'jp27_ui_v2' };
   var TZ = 'Asia/Tokyo';
   var KAT = ['Hotel', 'Tiket & atraksi', 'Makan', 'Transport', 'Pesawat', 'Purchase', 'Data package', 'Clothing', 'Souvenir', 'Taxes'];
@@ -186,13 +186,24 @@
     });
     // 2b. ubahan catatan yang barisnya sudah ada di Sheet
     p = p.then(function () {
-      var ids = Object.keys(ED).filter(function (k) { return !ED[k].sent && !(ED[k].hold > Date.now()) && !EXP.some(function (e) { return e.id === k && !e.synced; }); }), at = {};
+      var ids = Object.keys(ED).filter(function (k) { return !ED[k].del && !ED[k].sent && !(ED[k].hold > Date.now()) && !EXP.some(function (e) { return e.id === k && !e.synced; }); }), at = {};
       if (!ids.length) return;
       ids.forEach(function (k) { at[k] = ED[k].at; });
       return api(cfg, 'updateExpense', { rows: ids.map(function (k) { return { id: k, set: ED[k].set }; }) }).then(function (r) {
         (r.written || []).forEach(function (k) { if (ED[k] && ED[k].at === at[k]) ED[k].sent = true; });
         var hilang = (r.missing || []).filter(function (k) { return ED[k]; }); hilang.forEach(function (k) { delete ED[k]; });
         lsSet(K.expEd, ED); if (hilang.length) toast('Barisnya sudah dihapus dari Sheet, jadi tidak ada yang diubah.');
+      }, function (er) { if (er.code === 'auth' || /^(Offline|Waktu habis)/.test(er.message)) throw er; edErr = er; });
+    });
+    // 2c. catatan yang dihapus di HP: barisnya di Sheet dikosongkan
+    p = p.then(function () {
+      var ids = Object.keys(ED).filter(function (k) { return ED[k].del && !ED[k].sent && !(ED[k].hold > Date.now()) && !EXP.some(function (e) { return e.id === k && !e.synced; }); }), at = {};
+      if (!ids.length) return;
+      ids.forEach(function (k) { at[k] = ED[k].at; });
+      return api(cfg, 'deleteExpense', { ids: ids }).then(function (r) {
+        (r.deleted || []).concat(r.missing || []).forEach(function (k) { if (ED[k] && ED[k].at === at[k]) ED[k].sent = true; });
+        (r.locked || []).forEach(function (k) { delete ED[k]; }); lsSet(K.expEd, ED);
+        if ((r.locked || []).length) toast('Baris ini bukan dari aplikasi, jadi hanya bisa dihapus di Sheet.');
       }, function (er) { if (er.code === 'auth' || /^(Offline|Waktu habis)/.test(er.message)) throw er; edErr = er; });
     });
     // 3. perubahan state (lid foto/PDF diganti id Drive)
@@ -648,6 +659,7 @@
     var rows = SEXP.map(function (x) { return { id: x.appId || '', tanggal: x.tanggal, item: x.item, kategori: x.kategori, yen: x.yen, nominal: x.nominal, currency: x.currency, target: x.target, bayar: x.bayar, catatan: x.catatan, key: x.key, sumber: x.sumber }; });
     EXP.forEach(function (e) { if (!rows.some(function (r) { return r.id && r.id === e.id; })) rows.push({ id: e.id, tanggal: e.tanggal, item: e.item, kategori: e.kategori, yen: e.currency === 'IDR' ? e.nominal / D.fx : e.nominal, nominal: e.nominal, currency: e.currency, target: true, bayar: ({ cash: 'Cash/Suica/IC', cc: 'Kartu kredit', debit: 'Debit', ic: 'Cash/Suica/IC', qr: 'Cash/Suica/IC' })[e.bayar], catatan: e.catatan, key: e.key, sumber: 'App', pending: !e.synced }); });
     rows.forEach(function (r) { if (r.bayar === 'Kartu kredit/debit') r.bayar = /\[Debit\]/.test(r.catatan) ? 'Debit' : 'Kartu kredit'; if (/^(Tunai|Cash|Suica\/IC|Suica|IC|QR)$/i.test(r.bayar || '')) r.bayar = 'Cash/Suica/IC'; r.catatan = String(r.catatan || '').replace(/\[(CC|Debit)\]\s*/, ''); var m = r.catatan.match(/\[kat:([^\]]+)\]/); if (m) { r.kategori = m[1]; r.catatan = r.catatan.replace(m[0], '').trim(); } if (KAT_OLD[r.kategori]) r.kategori = KAT_OLD[r.kategori]; if (KAT.indexOf(r.kategori) < 0) r.kategori = 'Lain-lain'; });
+    rows = rows.filter(function (r) { return !(r.id && ED[r.id] && ED[r.id].del); });
     rows.forEach(function (r) {
       var u = r.id && ED[r.id] && ED[r.id].set; if (!u) return; if (!ED[r.id].sent) r.edited = true;
       ['tanggal', 'item', 'kategori'].forEach(function (k) { if (u[k]) r[k] = u[k]; });
@@ -1160,7 +1172,7 @@
     if (w === 'photos') return ['foto', 'Foto: ' + (actName(k) || 'ide foto')];
     if (w === 'pdfs') return ['lain', 'PDF booking dilampirkan'];
     if (w === 'xp') return v && v.n ? ['exp', 'Belanja: ' + v.n + ' ' + yen(v.y)] : null;
-    if (w === 'xe') return v && v.n ? ['exp', 'Catatan diubah: ' + v.n + ' ' + yen(v.y)] : null;
+    if (w === 'xe') return v && v.n ? ['exp', (v.del ? 'Catatan dihapus: ' : 'Catatan diubah: ') + v.n + ' ' + yen(v.y)] : null;
     if (w === 'pg') return v ? ['done', 'Panduan ' + mdLabel(a[1])] : null;
     if (w === 'seen') return v ? ['done', 'Sudah dilihat: ' + (actName(a[1].split('-')[0]) || 'tempat')] : null;
     if (w === 'todo') return v ? ['done', 'Urusan booking selesai'] : null;
@@ -1216,7 +1228,19 @@
       var id = uid(), t = tokyoMD(); EXP.push({ id: id, tanggal: r.d >= 0 ? '2027-' + D.mds[r.d] : t.iso, item: r.n, kategori: r.c, nominal: Math.round(r.nom), currency: r.cu === 'rp' ? 'IDR' : 'JPY', bayar: { c: 'cash', k: 'cc', d: 'debit' }[r.s], kota: '', catatan: '', key: p && D.byKey[p.id] ? p.id : '', at: nowISO(), synced: false, hold: Date.now() + 6500 });
       lsSet(K.exp, EXP); setSv('xp/' + id, { n: r.n, y: Math.round(r.y) }); setTimeout(sync, 7000); return id;
     },
-    delExp: function (ids) { var out = EXP.filter(function (e) { return ids.indexOf(e.id) >= 0 && !e.synced && !e.sending; }); if (!out.length) { toast('Sudah masuk Sheet. Hapus barisnya di tab Pengeluaran.'); return out; } EXP = EXP.filter(function (e) { return out.indexOf(e) < 0; }); lsSet(K.exp, EXP); out.forEach(function (e) { setSv('xp/' + e.id, ''); }); return out; },
+    /* hapus catatan. Yang belum terkirim cukup dibuang dari antrean; yang sudah di Sheet dikosongkan barisnya setelah waktu "Urungkan" lewat. Balasannya fungsi untuk membatalkan */
+    delExp: function (ids) {
+      var back = [];
+      ids.forEach(function (id) {
+        var e = EXP.filter(function (x) { return x.id === id && !x.synced && !x.sending; })[0];
+        if (e) { EXP = EXP.filter(function (x) { return x !== e; }); var lg = sv('xp/' + id) || ''; setSv('xp/' + id, ''); back.push(function () { EXP.push(e); setSv('xp/' + id, lg); }); return; }
+        var r = allExpenses().filter(function (x) { return x.id === id; })[0], was = ED[id] || null, lp = 'xe/' + id + '-' + dev.id, log = sv(lp) || ''; if (!r) return;
+        ED[id] = { del: true, set: {}, at: nowISO() + uid(), hold: Date.now() + 6500 }; setSv(lp, { n: r.item || r.kategori, y: Math.round(r.yen), del: 1 }); setTimeout(sync, 7000);
+        back.push(function () { if (was) ED[id] = Object.assign(was, { sent: false, at: nowISO() + uid() }); else delete ED[id]; setSv(lp, log); });
+      });
+      var save = function () { lsSet(K.exp, EXP); lsSet(K.expEd, ED); renderBadge(); }; save();
+      return function () { back.forEach(function (f) { f(); }); save(); soon(); };
+    },
     /* ubah satu catatan; balasannya fungsi untuk membatalkan. o = { n, c, s, d, nom, cu }, hanya yang berubah */
     editExp: function (id, o, now) {
       var t = tokyoMD(), md0 = '2027-' + D.mds[0], u = {}, lp = 'xe/' + id + '-' + dev.id;
