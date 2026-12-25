@@ -6,8 +6,8 @@
  */
 (function () {
   'use strict';
-  var APP_VERSION = '2026.12.25-5';
-  var K = { cfg: 'jp27_api_cfg_v1', dev: 'jp27_device_v1', trip: 'jp27_trip_v2', state: 'jp27_state_v2', queue: 'jp27_queue_v2', exp: 'jp27_expenses_v2', srvExp: 'jp27_srv_expenses_v2', ui: 'jp27_ui_v2' };
+  var APP_VERSION = '2026.12.25-6';
+  var K = { cfg: 'jp27_api_cfg_v1', dev: 'jp27_device_v1', trip: 'jp27_trip_v2', state: 'jp27_state_v2', queue: 'jp27_queue_v2', exp: 'jp27_expenses_v2', srvExp: 'jp27_srv_expenses_v2', expEd: 'jp27_exp_edit_v1', ui: 'jp27_ui_v2' };
   var TZ = 'Asia/Tokyo';
   var KAT = ['Hotel', 'Tiket & atraksi', 'Makan', 'Transport', 'Pesawat', 'Purchase', 'Data package', 'Clothing', 'Souvenir', 'Taxes'];
   var KATCOL = { Hotel: '#253A66', 'Tiket & atraksi': '#C8452D', Makan: '#E39A2D', Transport: '#1F7A8C', Pesawat: '#6B4FA0', Purchase: '#8A4B0F', 'Data package': '#4C8BD6', Clothing: '#2E7D5B', Souvenir: '#D46A9F', Taxes: '#7A8396', 'Lain-lain': '#B5BCCA' };
@@ -107,6 +107,10 @@
   var Q = lsGet(K.queue, []);                  // antrean perubahan
   var EXP = lsGet(K.exp, []);                  // pengeluaran dari HP ini (synced:true setelah masuk Sheet)
   var SEXP = lsGet(K.srvExp, []);              // semua baris Pengeluaran dari Sheet
+  /* Ubahan untuk catatan yang sudah (atau sedang) dikirim ke Sheet: { id: { set, at, hold, sent } }.
+   * Hanya kolom yang diubah yang dikirim, supaya dua HP yang mengubah hal berbeda tidak saling menimpa.
+   * Tetap dipakai di layar sampai daftar terbaru dari Sheet turun. */
+  var ED = lsGet(K.expEd, {});
   var UI = lsGet(K.ui, { filter: 'all', sup: true, open: {} });
   var net = { busy: false, last: null, err: '' };
   var conflicts = [];
@@ -158,11 +162,11 @@
   /* ------------------------------------------------------------ sinkron */
   var soonT = null;
   function soon() { clearTimeout(soonT); soonT = setTimeout(sync, 1500); renderBadge(); }
-  function pending() { return Q.length + EXP.filter(function (e) { return !e.synced; }).length; }
+  function pending() { return Q.length + EXP.filter(function (e) { return !e.synced; }).length + Object.keys(ED).filter(function (k) { return !ED[k].sent; }).length; }
   function sync() {
     if (!cfg || net.busy) return Promise.resolve();
     if (!navigator.onLine) { renderBadge(); return Promise.resolve(); }
-    net.busy = true; net.err = ''; renderBadge(); heartbeat();
+    net.busy = true; net.err = ''; renderBadge(); heartbeat(); var edErr = null;
     var p = Promise.resolve();
     // 1. upload file baru
     p = p.then(function () { return fall(); }).then(function (files) {
@@ -179,6 +183,17 @@
       rows.forEach(function (e) { e.sending = true; });
       return api(cfg, 'addExpense', { rows: rows.map(function (e) { return { id: e.id, tanggal: e.tanggal, item: e.item, kategori: e.kategori, nominal: e.nominal, currency: e.currency, bayar: e.bayar, kota: e.kota, catatan: (e.bayar === 'cc' ? '[CC] ' : e.bayar === 'debit' ? '[Debit] ' : '') + (e.catatan || ''), key: e.key }; }) })
         .then(function (r) { (r.written || []).forEach(function (id) { EXP.forEach(function (e) { if (e.id === id) e.synced = true; }); }); EXP.forEach(function (e) { delete e.sending; }); lsSet(K.exp, EXP); }, function (er) { EXP.forEach(function (e) { delete e.sending; }); throw er; });
+    });
+    // 2b. ubahan catatan yang barisnya sudah ada di Sheet
+    p = p.then(function () {
+      var ids = Object.keys(ED).filter(function (k) { return !ED[k].sent && !(ED[k].hold > Date.now()) && !EXP.some(function (e) { return e.id === k && !e.synced; }); }), at = {};
+      if (!ids.length) return;
+      ids.forEach(function (k) { at[k] = ED[k].at; });
+      return api(cfg, 'updateExpense', { rows: ids.map(function (k) { return { id: k, set: ED[k].set }; }) }).then(function (r) {
+        (r.written || []).forEach(function (k) { if (ED[k] && ED[k].at === at[k]) ED[k].sent = true; });
+        var hilang = (r.missing || []).filter(function (k) { return ED[k]; }); hilang.forEach(function (k) { delete ED[k]; });
+        lsSet(K.expEd, ED); if (hilang.length) toast('Barisnya sudah dihapus dari Sheet, jadi tidak ada yang diubah.');
+      }, function (er) { if (er.code === 'auth' || /^(Offline|Waktu habis)/.test(er.message)) throw er; edErr = er; });
     });
     // 3. perubahan state (lid foto/PDF diganti id Drive)
     p = p.then(function () { return fall(); }).then(function (files) {
@@ -212,10 +227,10 @@
         else if (T) { T.at = nowISO(); lsSet(K.trip, T); }
       });
     }).then(function () { return api(cfg, 'getState', {}).then(function (st) { S = st || S; lsSet(K.state, S); }); })
-      .then(function () { return api(cfg, 'getExpenses', {}).then(function (r) { SEXP = r.rows || []; lsSet(K.srvExp, SEXP); EXP.forEach(function (e) { if (e.synced && SEXP.some(function (x) { return x.appId === e.id; })) e.inSheet = true; }); EXP = EXP.filter(function (e) { return !e.inSheet; }); lsSet(K.exp, EXP); }); });
-    return p.then(function () { if (late) throw late; }).then(function () { net.last = nowISO(); logSync('Berhasil'); }, function (e) {
+      .then(function () { return api(cfg, 'getExpenses', {}).then(function (r) { SEXP = r.rows || []; lsSet(K.srvExp, SEXP); EXP.forEach(function (e) { if (e.synced && SEXP.some(function (x) { return x.appId === e.id; })) e.inSheet = true; }); EXP = EXP.filter(function (e) { return !e.inSheet; }); lsSet(K.exp, EXP); Object.keys(ED).forEach(function (k) { if (ED[k].sent) delete ED[k]; }); lsSet(K.expEd, ED); }); });
+    return p.then(function () { if (late || edErr) throw late || edErr; }).then(function () { net.last = nowISO(); logSync('Berhasil'); }, function (e) {
       net.err = e.message; logSync('Gagal: ' + e.message); if (e.code === 'auth') openSetup('Token ditolak server. Tempel kode setup yang baru.');
-    }).then(function () { net.busy = false; renderBadge(); prefetch(); if (conflicts.length) showConflict(); else render(); if (Q.some(function (q) { return q.type === 'state' && !Array.isArray(q.value); }) && !net.err) soon(); });
+    }).then(function () { net.busy = false; renderBadge(); prefetch(); if (conflicts.length) showConflict(); else render(); if (Q.some(function (q) { return q.type === 'state' && !Array.isArray(q.value); }) && !net.err) soon(); else if (!net.err && (EXP.some(function (e) { return !e.synced && !(e.hold > Date.now()); }) || Object.keys(ED).some(function (k) { return !ED[k].sent && !(ED[k].hold > Date.now()); }))) soon(); });
   }
   /* id Drive yang filenya sudah ada di HP ini */
   var HAVE = {};
@@ -630,9 +645,15 @@
     return t;
   }
   function allExpenses() {
-    var rows = SEXP.map(function (x) { return { id: x.appId || '', tanggal: x.tanggal, item: x.item, kategori: x.kategori, yen: x.yen, target: x.target, bayar: x.bayar, catatan: x.catatan, key: x.key, sumber: x.sumber }; });
-    EXP.forEach(function (e) { if (!rows.some(function (r) { return r.id && r.id === e.id; })) rows.push({ id: e.id, tanggal: e.tanggal, item: e.item, kategori: e.kategori, yen: e.currency === 'IDR' ? e.nominal / D.fx : e.nominal, target: true, bayar: ({ cash: 'Cash/Suica/IC', cc: 'Kartu kredit', debit: 'Debit', ic: 'Cash/Suica/IC', qr: 'Cash/Suica/IC' })[e.bayar], catatan: e.catatan, key: e.key, sumber: 'App', pending: !e.synced }); });
+    var rows = SEXP.map(function (x) { return { id: x.appId || '', tanggal: x.tanggal, item: x.item, kategori: x.kategori, yen: x.yen, nominal: x.nominal, currency: x.currency, target: x.target, bayar: x.bayar, catatan: x.catatan, key: x.key, sumber: x.sumber }; });
+    EXP.forEach(function (e) { if (!rows.some(function (r) { return r.id && r.id === e.id; })) rows.push({ id: e.id, tanggal: e.tanggal, item: e.item, kategori: e.kategori, yen: e.currency === 'IDR' ? e.nominal / D.fx : e.nominal, nominal: e.nominal, currency: e.currency, target: true, bayar: ({ cash: 'Cash/Suica/IC', cc: 'Kartu kredit', debit: 'Debit', ic: 'Cash/Suica/IC', qr: 'Cash/Suica/IC' })[e.bayar], catatan: e.catatan, key: e.key, sumber: 'App', pending: !e.synced }); });
     rows.forEach(function (r) { if (r.bayar === 'Kartu kredit/debit') r.bayar = /\[Debit\]/.test(r.catatan) ? 'Debit' : 'Kartu kredit'; if (/^(Tunai|Cash|Suica\/IC|Suica|IC|QR)$/i.test(r.bayar || '')) r.bayar = 'Cash/Suica/IC'; r.catatan = String(r.catatan || '').replace(/\[(CC|Debit)\]\s*/, ''); var m = r.catatan.match(/\[kat:([^\]]+)\]/); if (m) { r.kategori = m[1]; r.catatan = r.catatan.replace(m[0], '').trim(); } if (KAT_OLD[r.kategori]) r.kategori = KAT_OLD[r.kategori]; if (KAT.indexOf(r.kategori) < 0) r.kategori = 'Lain-lain'; });
+    rows.forEach(function (r) {
+      var u = r.id && ED[r.id] && ED[r.id].set; if (!u) return; if (!ED[r.id].sent) r.edited = true;
+      ['tanggal', 'item', 'kategori'].forEach(function (k) { if (u[k]) r[k] = u[k]; });
+      if (u.bayar) r.bayar = { cash: 'Cash/Suica/IC', cc: 'Kartu kredit', debit: 'Debit' }[u.bayar];
+      if (u.nominal) { r.nominal = u.nominal; r.currency = u.currency; r.yen = u.currency === 'IDR' ? u.nominal / D.fx : u.nominal; }
+    });
     return rows;
   }
   function rpBig(y) { return rp((y || 0) * D.fx); }
@@ -1139,6 +1160,7 @@
     if (w === 'photos') return ['foto', 'Foto: ' + (actName(k) || 'ide foto')];
     if (w === 'pdfs') return ['lain', 'PDF booking dilampirkan'];
     if (w === 'xp') return v && v.n ? ['exp', 'Belanja: ' + v.n + ' ' + yen(v.y)] : null;
+    if (w === 'xe') return v && v.n ? ['exp', 'Catatan diubah: ' + v.n + ' ' + yen(v.y)] : null;
     if (w === 'pg') return v ? ['done', 'Panduan ' + mdLabel(a[1])] : null;
     if (w === 'seen') return v ? ['done', 'Sudah dilihat: ' + (actName(a[1].split('-')[0]) || 'tempat')] : null;
     if (w === 'todo') return v ? ['done', 'Urusan booking selesai'] : null;
@@ -1195,6 +1217,22 @@
       lsSet(K.exp, EXP); setSv('xp/' + id, { n: r.n, y: Math.round(r.y) }); setTimeout(sync, 7000); return id;
     },
     delExp: function (ids) { var out = EXP.filter(function (e) { return ids.indexOf(e.id) >= 0 && !e.synced && !e.sending; }); if (!out.length) { toast('Sudah masuk Sheet. Hapus barisnya di tab Pengeluaran.'); return out; } EXP = EXP.filter(function (e) { return out.indexOf(e) < 0; }); lsSet(K.exp, EXP); out.forEach(function (e) { setSv('xp/' + e.id, ''); }); return out; },
+    /* ubah satu catatan; balasannya fungsi untuk membatalkan. o = { n, c, s, d, nom, cu }, hanya yang berubah */
+    editExp: function (id, o, now) {
+      var t = tokyoMD(), md0 = '2027-' + D.mds[0], u = {}, lp = 'xe/' + id + '-' + dev.id;
+      if (o.n) u.item = o.n; if (o.c) u.kategori = o.c; if (o.s) u.bayar = { c: 'cash', k: 'cc', d: 'debit' }[o.s];
+      if (o.nom) { u.nominal = Math.round(o.nom); u.currency = o.cu === 'rp' ? 'IDR' : 'JPY'; }
+      if (o.d != null) u.tanggal = o.d >= 0 ? '2027-' + D.mds[o.d] : t.iso < md0 ? t.iso : new Date(Date.parse(md0 + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10);
+      var e = EXP.filter(function (x) { return x.id === id && !x.synced && !x.sending; })[0], was, hold = Date.now() + 6500, log = sv(lp) || '';
+      if (e) { was = Object.assign({}, e); Object.assign(e, u, { hold: hold }); lsSet(K.exp, EXP); }
+      else { was = ED[id] ? JSON.parse(JSON.stringify(ED[id])) : null; ED[id] = { set: Object.assign({}, was && was.set, u), at: nowISO() + uid(), hold: hold }; lsSet(K.expEd, ED); }
+      setSv(lp, { n: now.n, y: Math.round(now.y) }); setTimeout(sync, 7000); renderBadge();
+      return function () {
+        if (e) { Object.keys(u).forEach(function (k) { e[k] = was[k]; }); lsSet(K.exp, EXP); }
+        else { if (was) ED[id] = Object.assign(was, { sent: false, at: nowISO() + uid() }); else delete ED[id]; lsSet(K.expEd, ED); }
+        setSv(lp, log); renderBadge();
+      };
+    },
     putExp: function (rows) { rows.forEach(function (e) { EXP.push(e); setSv('xp/' + e.id, { n: e.item, y: Math.round(e.currency === 'IDR' ? e.nominal / D.fx : e.nominal) }); }); lsSet(K.exp, EXP); soon(); },
     sync: syncInfo, syncNow: sync, storage: storageInfo, setup: function () { openSetup(); }, setDev: function (n) { dev.name = n; lsSet(K.dev, dev); heartbeat(); soon(); }
   });
