@@ -6,7 +6,7 @@
  */
 (function () {
   'use strict';
-  var APP_VERSION = '2026.12.25-4';
+  var APP_VERSION = '2026.12.25-5';
   var K = { cfg: 'jp27_api_cfg_v1', dev: 'jp27_device_v1', trip: 'jp27_trip_v2', state: 'jp27_state_v2', queue: 'jp27_queue_v2', exp: 'jp27_expenses_v2', srvExp: 'jp27_srv_expenses_v2', ui: 'jp27_ui_v2' };
   var TZ = 'Asia/Tokyo';
   var KAT = ['Hotel', 'Tiket & atraksi', 'Makan', 'Transport', 'Pesawat', 'Purchase', 'Data package', 'Clothing', 'Souvenir', 'Taxes'];
@@ -241,8 +241,8 @@
   function showConflict() {
     var c = conflicts[0]; if (!c) { render(); return; }
     var what = c.change.path.split('/')[0], key = c.change.path.split('/').slice(1).join('/');
-    var p = D && D.byKey[key], label = { done: 'status selesai', note: 'catatan', photos: 'foto referensi', pdfs: 'PDF booking', pg: 'centang di panduan', ld: 'tanda selesai', lf: 'tanda suka', seen: 'tanda sudah dilihat', todo: 'daftar yang harus diurus', le: 'isi ide', kumpul: 'titik kumpul', ps: 'daftar tempat', kp: 'centang koper', kg: 'berat koper', lt: 'centang klip' }[what] || what;
-    var show = function (v) { return /^(done|pg|ld|lf|seen|todo|ps|kp|lt)$/.test(what) ? (v ? 'Ya' : 'Tidak') : Array.isArray(v) ? v.length + ' file' : v && typeof v === 'object' ? (v.del ? '(dihapus)' : Object.keys(v).filter(function (k) { return typeof v[k] === 'string' && v[k]; }).map(function (k) { return v[k]; }).join(' · ').slice(0, 240)) : (v || '(kosong)'); };
+    var p = D && D.byKey[key], label = { done: 'status selesai', note: 'catatan', photos: 'foto referensi', pdfs: 'PDF booking', pg: 'centang di panduan', ld: 'tanda selesai', lf: 'tanda suka', seen: 'tanda sudah dilihat', todo: 'daftar yang harus diurus', le: 'isi ide', kumpul: 'titik kumpul', ps: 'daftar tempat', kp: 'centang koper', kg: 'berat koper', lt: 'centang klip', star: 'bintang' }[what] || what;
+    var show = function (v) { return /^(done|pg|ld|lf|seen|todo|ps|kp|lt|star)$/.test(what) ? (v ? 'Ya' : 'Tidak') : Array.isArray(v) ? v.length + ' file' : v && typeof v === 'object' ? (v.del ? '(dihapus)' : Object.keys(v).filter(function (k) { return typeof v[k] === 'string' && v[k]; }).map(function (k) { return v[k]; }).join(' · ').slice(0, 240)) : (v || '(kosong)'); };
     var both = what === 'note' && c.change.value && c.server.value;
     sheet('<div class="hd"><b>Dua HP mengubah ' + esc(label) + '</b></div>' +
       '<p class="sub">' + esc(p ? hotelize(p.n) : key) + '</p>' +
@@ -1135,6 +1135,7 @@
     var a = path.split('/'), w = a[0], k = a.slice(1).join('/'), LBN = { konten: 'Reels', vlog: 'Video panjang', foto: 'Foto', tips: 'Tips', halal: 'Halal', toilet: 'Toilet', koper: 'Koper', frasa: 'Frasa' };
     if (w === 'done') return ['done', (v ? 'Selesai: ' : 'Batal selesai: ') + (actName(k) || 'kegiatan')];
     if (w === 'note') return ['note', (v ? 'Catatan: ' : 'Catatan dihapus: ') + (actName(k) || 'kegiatan')];
+    if (w === 'star') return v ? ['done', 'Bintang ' + v + ': ' + (actName(k) || 'kegiatan')] : null;
     if (w === 'photos') return ['foto', 'Foto: ' + (actName(k) || 'ide foto')];
     if (w === 'pdfs') return ['lain', 'PDF booking dilampirkan'];
     if (w === 'xp') return v && v.n ? ['exp', 'Belanja: ' + v.n + ' ' + yen(v.y)] : null;
