@@ -6,7 +6,7 @@
  */
 (function () {
   'use strict';
-  var APP_VERSION = '2026.12.25-9';
+  var APP_VERSION = '2026.12.25-10';
   var K = { cfg: 'jp27_api_cfg_v1', dev: 'jp27_device_v1', trip: 'jp27_trip_v2', state: 'jp27_state_v2', queue: 'jp27_queue_v2', exp: 'jp27_expenses_v2', srvExp: 'jp27_srv_expenses_v2', expEd: 'jp27_exp_edit_v1', ui: 'jp27_ui_v2' };
   var TZ = 'Asia/Tokyo';
   var KAT = ['Hotel', 'Tiket & atraksi', 'Makan', 'Transport', 'Pesawat', 'Purchase', 'Data package', 'Clothing', 'Souvenir', 'Taxes'];
@@ -1230,7 +1230,7 @@
     delTarik: function (id) { var old = sv('wd/' + id) || ''; setSv('wd/' + id, ''); return function () { setSv('wd/' + id, old); }; },
     expenses: allExpenses, dateText: function () { return mdLabel(tokyoMD().md); },
     addExp: function (r, p) {
-      var id = uid(), t = tokyoMD(); EXP.push({ id: id, tanggal: r.d >= 0 ? '2027-' + D.mds[r.d] : t.iso, item: r.n, kategori: r.c, nominal: Math.round(r.nom), currency: r.cu === 'rp' ? 'IDR' : 'JPY', bayar: { c: 'cash', k: 'cc', d: 'debit' }[r.s], kota: '', catatan: '', key: p && D.byKey[p.id] ? p.id : '', at: nowISO(), synced: false, hold: Date.now() + 6500 });
+      var id = uid(), t = tokyoMD(); EXP.push({ id: id, tanggal: r.d >= 0 ? '2027-' + D.mds[r.d] : t.iso, item: r.n, kategori: r.c, nominal: Math.round(r.nom), currency: r.cu === 'rp' ? 'IDR' : 'JPY', bayar: { c: 'cash', k: 'cc', d: 'debit' }[r.s], kota: '', catatan: '', key: p ? p.id : '', at: nowISO(), synced: false, hold: Date.now() + 6500 });
       lsSet(K.exp, EXP); setSv('xp/' + id, { n: r.n, y: Math.round(r.y) }); setTimeout(sync, 7000); return id;
     },
     /* hapus catatan. Yang belum terkirim cukup dibuang dari antrean; yang sudah di Sheet dikosongkan barisnya setelah waktu "Urungkan" lewat. Balasannya fungsi untuk membatalkan */
