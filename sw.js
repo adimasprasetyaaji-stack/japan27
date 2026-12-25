@@ -3,7 +3,7 @@
  * - Satu VERSION = satu set file yang utuh. Setiap rilis WAJIB menaikkan VERSION, karena file app hanya diambil saat pemasangan.
  * - Font Google disimpan saat pertama dipakai.
  * - Panggilan API Apps Script TIDAK pernah disimpan di sini (data trip, foto, dan PDF dikelola app di localStorage/IndexedDB). */
-var VERSION = 'jp27-v2026.12.25-13';
+var VERSION = 'jp27-v2026.12.25-14';
 var SHELL = ['./', './index.html', './app.js', './app.css', './interaktif.js', './interaktif.css', './layar.js', './layar.css',
   './pdfjs/pdf.min.js', './pdfjs/pdf.worker.min.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
