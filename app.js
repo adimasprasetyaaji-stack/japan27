@@ -6,7 +6,7 @@
  */
 (function () {
   'use strict';
-  var APP_VERSION = '2026.12.25-2';
+  var APP_VERSION = '2026.12.25-3';
   var K = { cfg: 'jp27_api_cfg_v1', dev: 'jp27_device_v1', trip: 'jp27_trip_v2', state: 'jp27_state_v2', queue: 'jp27_queue_v2', exp: 'jp27_expenses_v2', srvExp: 'jp27_srv_expenses_v2', ui: 'jp27_ui_v2' };
   var TZ = 'Asia/Tokyo';
   var KAT = ['Hotel', 'Tiket & atraksi', 'Makan', 'Transport', 'Pesawat', 'Purchase', 'Data package', 'Clothing', 'Souvenir', 'Taxes'];
@@ -953,12 +953,13 @@
   /* ------------------------------------------------------------ Sinkron */
   var LOG = lsGet('jp27_log_v1', []);
   function logSync(t) { LOG.unshift({ at: nowISO(), t: t }); LOG = LOG.slice(0, 15); lsSet('jp27_log_v1', LOG); }
+  function devInfo() { return { name: dev.name, at: nowISO(), v: APP_VERSION, data: T && T.trip ? T.trip.generated_at : '', layar: !!(D && D.t.layar), app: !!(navigator.standalone || matchMedia('(display-mode: standalone)').matches) }; }
   function heartbeat() {
     var last = (sv('dev/' + dev.id) || {}).at;
-    if (last && Date.now() - new Date(last).getTime() < 10 * 60000 && (sv('dev/' + dev.id) || {}).name === dev.name && (sv('dev/' + dev.id) || {}).v === APP_VERSION) return;
+    if (last && Date.now() - new Date(last).getTime() < 10 * 60000 && (sv('dev/' + dev.id) || {}).name === dev.name && (sv('dev/' + dev.id) || {}).v === APP_VERSION && (sv('dev/' + dev.id) || {}).data === devInfo().data) return;
     var ex = null; Q.forEach(function (q) { if (q.path === 'dev/' + dev.id) ex = q; });
-    if (ex) { ex.value = { name: dev.name, at: nowISO(), v: APP_VERSION }; ex.at = nowISO(); lsSet(K.queue, Q); return; }
-    Q.push({ type: 'state', id: uid(), path: 'dev/' + dev.id, value: { name: dev.name, at: nowISO(), v: APP_VERSION }, base: S.items && S.items['dev/' + dev.id] ? S.items['dev/' + dev.id].at : null, by: dev.id, byName: dev.name, at: nowISO(), force: true });
+    if (ex) { ex.value = devInfo(); ex.at = nowISO(); lsSet(K.queue, Q); return; }
+    Q.push({ type: 'state', id: uid(), path: 'dev/' + dev.id, value: devInfo(), base: S.items && S.items['dev/' + dev.id] ? S.items['dev/' + dev.id].at : null, by: dev.id, byName: dev.name, at: nowISO(), force: true });
     lsSet(K.queue, Q);
   }
   function ago(iso) { if (!iso) return '—'; var m = Math.round((Date.now() - new Date(iso).getTime()) / 60000); return m < 1 ? 'baru saja' : m < 60 ? m + ' menit lalu' : m < 1440 ? Math.round(m / 60) + ' jam lalu' : new Date(iso).toLocaleDateString('id-ID'); }
@@ -1197,7 +1198,7 @@
     sync: syncInfo, syncNow: sync, storage: storageInfo, setup: function () { openSetup(); }, setDev: function (n) { dev.name = n; lsSet(K.dev, dev); heartbeat(); soon(); }
   });
   /* alamat -> papan interaktif; null = pakai layar lama (data trip versi baru belum turun) */
-  var LYB = { reels: 'Konten', yt: 'Vlog', foto: 'Foto', frasa: 'Frasa', tips: 'Tips', halal: 'Halal', toilet: 'Toilet', koper: 'Koper', darurat: 'Darurat', sinkron: 'Sinkron' };
+  var LYB = { konten: 'Konten', vlog: 'Vlog', reels: 'Konten', yt: 'Vlog', foto: 'Foto', frasa: 'Frasa', tips: 'Tips', halal: 'Halal', toilet: 'Toilet', koper: 'Koper', darurat: 'Darurat', sinkron: 'Sinkron' };
   function layar(r, app) {
     var bk = null, prep = null;
     if (r.name === 'lainnya') { bk = LYB[r.arg]; if (!bk || (!D && bk !== 'Sinkron')) return null; }
