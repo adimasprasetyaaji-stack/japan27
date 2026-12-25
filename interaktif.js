@@ -118,11 +118,11 @@ window.JP27IX = function (env) {
       var t = n.localName, kids = compile(n.childNodes), at = function (k) { return path(n.getAttribute(k).slice(2, -2)); };
       if (t === 'sc-if') return { cond: at('value'), kids: kids };
       if (t === 'sc-for') return { list: at('list'), as: n.getAttribute('as'), kids: kids };
-      return { tag: t, ns: n.namespaceURI, kids: kids, raw: n.hasAttribute('data-raw'), attrs: Array.prototype.map.call(n.attributes, function (a) { return [a.name, parts(a.value)]; }) };
+      return { tag: t, ns: n.namespaceURI, kids: kids, raw: n.hasAttribute('data-raw'), attrs: Array.prototype.map.call(n.attributes, function (a) { return [a.name.replace(/^x-on/, 'on'), parts(a.value)]; }) };
     }).filter(Boolean);
   }
   var TC = {};
-  function template(key, html) { if (TC[key] && TC[key].src === html) return TC[key].c; var t = document.createElement('template'); t.innerHTML = html; TC[key] = { src: html, c: compile(t.content.childNodes) }; return TC[key].c; }
+  function template(key, html) { if (TC[key] && TC[key].src === html) return TC[key].c; var t = document.createElement('template'); t.innerHTML = html.replace(/\son(?=[A-Za-z]+=)/g, ' x-on'); TC[key] = { src: html, c: compile(t.content.childNodes) }; return TC[key].c; }
   function expand(ns, c, pre, out) {
     ns.forEach(function (n, i) {
       var k = pre + i;
