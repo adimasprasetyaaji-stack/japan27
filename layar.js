@@ -349,7 +349,7 @@ window.JP27LY = function (env) {
       o.tabs = T.map((t) => { const on = s.tab === t[0]; o['T_' + t[0]] = on; return { l: t[1], ic: t[2], on, bg: on ? NAVY : '#fff', fg: on ? '#fff' : NAVY, pick: () => set({ tab: t[0] }) }; });
       // cerita: lama di sini, langit, tebakan, hal khusus tempat ini
       const go = a.go != null ? a.go : nx && nx.m !== 'plane' ? nx.t - nx.d : -1, stay = go < 0 ? 0 : Math.round((go - a.t) / 5) * 5; o.fk = []; // go: jam berangkat yang ditetapkan, -1 = tidak ditampilkan
-      if (stay >= 5) o.fk.push({ ic: 'i-clock', c: '#0B5CD6', v: this.hm(go + (a.z === 'WITA' ? 60 : 0)), l: 'batas berangkat lagi' });
+      if (stay >= 5) o.fk.push({ ic: 'i-clock', c: '#0B5CD6', v: this.hm(go + (a.z === 'WITA' ? 60 : 0)), l: 'paling lambat pergi' });
       if (a.m && a.d) o.fk.push({ ic: m[0], c: m[1], v: this.du(a.d), l: m[2].toLowerCase() + ' ke sini' });
       o.fk.push({ ic: g.f === 'n' ? 'i-bed' : 'i-sun', c: '#A85B00', v: { n: 'Gelap', p: 'Fajar', s: 'Senja', d: 'Terang' }[g.f], l: 'langit saat tiba' });
       o.de = a.de; o.hasDe = !!a.de; o.hasQ = !!a.q; const pk = (s.quiz[a.id] || 0) - 1, qd = pk >= 0, q = a.q || ['', [], 0, ''];
