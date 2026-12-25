@@ -6,7 +6,7 @@
  */
 (function () {
   'use strict';
-  var APP_VERSION = '2026.12.25-8';
+  var APP_VERSION = '2026.12.25-9';
   var K = { cfg: 'jp27_api_cfg_v1', dev: 'jp27_device_v1', trip: 'jp27_trip_v2', state: 'jp27_state_v2', queue: 'jp27_queue_v2', exp: 'jp27_expenses_v2', srvExp: 'jp27_srv_expenses_v2', expEd: 'jp27_exp_edit_v1', ui: 'jp27_ui_v2' };
   var TZ = 'Asia/Tokyo';
   var KAT = ['Hotel', 'Tiket & atraksi', 'Makan', 'Transport', 'Pesawat', 'Purchase', 'Data package', 'Clothing', 'Souvenir', 'Taxes'];
@@ -1171,6 +1171,7 @@
     if (w === 'star') return v ? ['done', 'Bintang ' + v + ': ' + (actName(k) || 'kegiatan')] : null;
     if (w === 'photos') return ['foto', 'Foto: ' + (actName(k) || 'ide foto')];
     if (w === 'pdfs') return ['lain', 'PDF booking dilampirkan'];
+    if (w === 'wd') return v && v.y ? ['exp', 'Tarik tunai ' + yen(v.y)] : null;
     if (w === 'xp') return v && v.n ? ['exp', 'Belanja: ' + v.n + ' ' + yen(v.y)] : null;
     if (w === 'xe') return v && v.n ? ['exp', (v.del ? 'Catatan dihapus: ' : 'Catatan diubah: ') + v.n + ' ' + yen(v.y)] : null;
     if (w === 'pg') return v ? ['done', 'Panduan ' + mdLabel(a[1])] : null;
@@ -1223,6 +1224,10 @@
     addPhotos: function (path, files) { return addFiles(path, 'photo', files); }, addPdf: function (el, bk) { var f = Array.prototype.slice.call(el.files || []); el.value = ''; return addFiles('pdfs/' + bk, 'pdf', f); },
     pdfs: pdfsOf, have: function (x) { return !!(x.lid || HAVE[x.rid]); }, pages: pdfPages,
     share: function (x) { return fileGet(x).then(function (f) { var file = new File([f.blob], f.name, { type: f.mime }); if (navigator.canShare && navigator.canShare({ files: [file] })) return navigator.share({ files: [file], title: f.name }).then(function () { return ''; }, function () { return ''; }); var a = document.createElement('a'), u = URL.createObjectURL(f.blob); a.href = u; a.download = f.name; a.click(); setTimeout(function () { URL.revokeObjectURL(u); }, 20000); return 'Berkas diunduh'; }, function (e) { return e.message; }); },
+    /* tarik tunai: uang pindah ke dompet, jadi tidak ditulis ke tab Pengeluaran */
+    tarikan: function () { return svKeys('wd/').map(function (p) { var v = sv(p); return v && v.y ? Object.assign({ id: p.slice(3) }, v) : null; }).filter(Boolean).sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); }); },
+    addTarik: function (r) { var id = uid(); setSv('wd/' + id, { d: r.d >= 0 ? '2027-' + D.mds[r.d] : tokyoMD().iso, y: r.y, s: r.s, f: r.f || '', at: nowISO() }); return id; },
+    delTarik: function (id) { var old = sv('wd/' + id) || ''; setSv('wd/' + id, ''); return function () { setSv('wd/' + id, old); }; },
     expenses: allExpenses, dateText: function () { return mdLabel(tokyoMD().md); },
     addExp: function (r, p) {
       var id = uid(), t = tokyoMD(); EXP.push({ id: id, tanggal: r.d >= 0 ? '2027-' + D.mds[r.d] : t.iso, item: r.n, kategori: r.c, nominal: Math.round(r.nom), currency: r.cu === 'rp' ? 'IDR' : 'JPY', bayar: { c: 'cash', k: 'cc', d: 'debit' }[r.s], kota: '', catatan: '', key: p && D.byKey[p.id] ? p.id : '', at: nowISO(), synced: false, hold: Date.now() + 6500 });
