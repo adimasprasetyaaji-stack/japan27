@@ -348,8 +348,8 @@ window.JP27LY = function (env) {
       const nr = a.r.length, T = [['cerita', 'Cerita', 'i-bulb'], ['rute', 'Rute', 'i-train'], ['foto', 'Foto', 'i-camera'], ['siap', 'Biaya', 'i-ticket'], ['tulis', 'Catatan', 'i-doc']];
       o.tabs = T.map((t) => { const on = s.tab === t[0]; o['T_' + t[0]] = on; return { l: t[1], ic: t[2], on, bg: on ? NAVY : '#fff', fg: on ? '#fff' : NAVY, pick: () => set({ tab: t[0] }) }; });
       // cerita: lama di sini, langit, tebakan, hal khusus tempat ini
-      const stay = nx ? Math.round((nx.t - a.t - nx.d) / 5) * 5 : 0; o.fk = [];
-      if (stay >= 5) o.fk.push({ ic: 'i-clock', c: '#0B5CD6', v: this.hm(nx.t - nx.d + (a.z === 'WITA' ? 60 : 0)), l: 'batas berangkat lagi' });
+      const go = a.go != null ? a.go : nx && nx.m !== 'plane' ? nx.t - nx.d : -1, stay = go < 0 ? 0 : Math.round((go - a.t) / 5) * 5; o.fk = []; // go: jam berangkat yang ditetapkan, -1 = tidak ditampilkan
+      if (stay >= 5) o.fk.push({ ic: 'i-clock', c: '#0B5CD6', v: this.hm(go + (a.z === 'WITA' ? 60 : 0)), l: 'batas berangkat lagi' });
       if (a.m && a.d) o.fk.push({ ic: m[0], c: m[1], v: this.du(a.d), l: m[2].toLowerCase() + ' ke sini' });
       o.fk.push({ ic: g.f === 'n' ? 'i-bed' : 'i-sun', c: '#A85B00', v: { n: 'Gelap', p: 'Fajar', s: 'Senja', d: 'Terang' }[g.f], l: 'langit saat tiba' });
       o.de = a.de; o.hasDe = !!a.de; o.hasQ = !!a.q; const pk = (s.quiz[a.id] || 0) - 1, qd = pk >= 0, q = a.q || ['', [], 0, ''];
@@ -620,7 +620,7 @@ window.JP27LY = function (env) {
           hasCx: left > 0, cxT: 'Batal gratis tinggal ' + left + ' hari', cxS: 'Sebelum ' + this.dt(t.cx || 0), cxW: Math.min(100, Math.round(left / 14 * 100)) + '%', drv: () => set({ nt: t.d1 <= T && T <= t.d2 ? T : t.d1, big: true }), isBed: t.c === 'bed' };
       });
       // ---- masih harus diurus
-      v.todo = D.todo.map((t, i) => { const on = !!s.done[t.id], g = t.d - T; return { n: t.n, s: t.s, w: g < 0 ? 'sudah lewat' : g === 0 ? 'hari ini' : g === 1 ? 'besok' : g + ' hari lagi', ic: 'i-' + t.ic, on, bg: on ? '#E3F5EC' : '#FFF8E3', cb: on ? '#1A7F5A' : '#fff', cf: on ? '#fff' : '#B99A3A', dec: on ? 'line-through' : 'none', wc: on ? '#125C40' : '#7A5200', pick: () => { const d = { ...s.done }; if (on) delete d[t.id]; else d[t.id] = 1; set({ done: d, boom: on ? s.boom : s.boom + 1 }); } }; });
+      v.todo = D.todo.map((t, i) => { const on = !!s.done[t.id], g = t.d - T; return { n: t.n, s: t.s, w: g <= 0 ? 'sekarang' : g === 1 ? 'besok' : g + ' hari lagi', ic: 'i-' + t.ic, on, bg: on ? '#E3F5EC' : '#FFF8E3', cb: on ? '#1A7F5A' : '#fff', cf: on ? '#fff' : '#B99A3A', dec: on ? 'line-through' : 'none', wc: on ? '#125C40' : '#7A5200', pick: () => { const d = { ...s.done }; if (on) delete d[t.id]; else d[t.id] = 1; set({ done: d, boom: on ? s.boom : s.boom + 1 }); } }; });
       const nd = v.todo.filter((t) => t.on).length; v.tdN = nd + ' dari ' + v.todo.length + ' beres'; v.tdW = Math.round(nd / v.todo.length * 100) + '%'; v.bA = s.boom % 2 === 1; v.bB = s.boom > 0 && s.boom % 2 === 0;
       return v;
     }

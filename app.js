@@ -6,7 +6,7 @@
  */
 (function () {
   'use strict';
-  var APP_VERSION = '2026.12.25-10';
+  var APP_VERSION = '2026.12.25-11';
   var K = { cfg: 'jp27_api_cfg_v1', dev: 'jp27_device_v1', trip: 'jp27_trip_v2', state: 'jp27_state_v2', queue: 'jp27_queue_v2', exp: 'jp27_expenses_v2', srvExp: 'jp27_srv_expenses_v2', expEd: 'jp27_exp_edit_v1', ui: 'jp27_ui_v2' };
   var TZ = 'Asia/Tokyo';
   var KAT = ['Hotel', 'Tiket & atraksi', 'Makan', 'Transport', 'Pesawat', 'Purchase', 'Data package', 'Clothing', 'Souvenir', 'Taxes'];
@@ -103,7 +103,22 @@
 
   /* ------------------------------------------------------------ data */
   var T = lsGet(K.trip, null);                 // { version, trip, at }
-  var S = lsGet(K.state, { items: {} });       // state server terakhir
+  /* entri yang bentuknya salah dianggap kosong; satu entri rusak tidak boleh menggagalkan layar */
+  function rapi(st) {
+    if (!st || typeof st !== 'object' || !st.items || typeof st.items !== 'object') return { items: {} };
+    var obj = function (x) { return !!x && typeof x === 'object' && !Array.isArray(x); };
+    Object.keys(st.items).forEach(function (p) {
+      var e = st.items[p]; if (!obj(e)) { delete st.items[p]; return; }
+      if (!e.value) return;
+      if (/^(photos|pdfs)\//.test(p)) e.value = Array.isArray(e.value) ? e.value.filter(obj) : [];
+      else if (/^(le|wd|xe|dev)\//.test(p) && !obj(e.value)) e.value = '';
+    });
+    return st;
+  }
+  /* tanda petik di depan = "ini teks" bagi Google Sheets; tidak ikut tampil dan tidak ikut terbaca */
+  function teks(x) { x = String(x == null ? '' : x); return /^[\s]*[=+\-@'\d]/.test(x) ? "'" + x.trim() : x; }
+  function catat(x) { x = String(x || ''); return /^\s*[=+\-@']/.test(x) ? '· ' + x.trim() : x; }
+  var S = rapi(lsGet(K.state, { items: {} }));       // state server terakhir
   var Q = lsGet(K.queue, []);                  // antrean perubahan
   var EXP = lsGet(K.exp, []);                  // pengeluaran dari HP ini (synced:true setelah masuk Sheet)
   var SEXP = lsGet(K.srvExp, []);              // semua baris Pengeluaran dari Sheet
@@ -181,7 +196,7 @@
       var rows = EXP.filter(function (e) { return !e.synced && !(e.hold > Date.now()); });
       if (!rows.length) return;
       rows.forEach(function (e) { e.sending = true; });
-      return api(cfg, 'addExpense', { rows: rows.map(function (e) { return { id: e.id, tanggal: e.tanggal, item: e.item, kategori: e.kategori, nominal: e.nominal, currency: e.currency, bayar: e.bayar, kota: e.kota, catatan: (e.bayar === 'cc' ? '[CC] ' : e.bayar === 'debit' ? '[Debit] ' : '') + (e.catatan || ''), key: e.key }; }) })
+      return api(cfg, 'addExpense', { rows: rows.map(function (e) { return { id: e.id, tanggal: e.tanggal, item: teks(e.item), kategori: e.kategori, nominal: e.nominal, currency: e.currency, bayar: e.bayar, kota: teks(e.kota), catatan: (e.bayar === 'cc' ? '[CC] ' : e.bayar === 'debit' ? '[Debit] ' : '') + catat(e.catatan), key: e.key }; }) })
         .then(function (r) { (r.written || []).forEach(function (id) { EXP.forEach(function (e) { if (e.id === id) e.synced = true; }); }); EXP.forEach(function (e) { delete e.sending; }); lsSet(K.exp, EXP); }, function (er) { EXP.forEach(function (e) { delete e.sending; }); throw er; });
     });
     // 2b. ubahan catatan yang barisnya sudah ada di Sheet
@@ -189,7 +204,7 @@
       var ids = Object.keys(ED).filter(function (k) { return !ED[k].del && !ED[k].sent && !(ED[k].hold > Date.now()) && !EXP.some(function (e) { return e.id === k && !e.synced; }); }), at = {};
       if (!ids.length) return;
       ids.forEach(function (k) { at[k] = ED[k].at; });
-      return api(cfg, 'updateExpense', { rows: ids.map(function (k) { return { id: k, set: ED[k].set }; }) }).then(function (r) {
+      return api(cfg, 'updateExpense', { rows: ids.map(function (k) { return { id: k, set: ED[k].set.item ? Object.assign({}, ED[k].set, { item: teks(ED[k].set.item) }) : ED[k].set }; }) }).then(function (r) {
         (r.written || []).forEach(function (k) { if (ED[k] && ED[k].at === at[k]) ED[k].sent = true; });
         var hilang = (r.missing || []).filter(function (k) { return ED[k]; }); hilang.forEach(function (k) { delete ED[k]; });
         lsSet(K.expEd, ED); if (hilang.length) toast('Barisnya sudah dihapus dari Sheet, jadi tidak ada yang diubah.');
@@ -220,7 +235,7 @@
       return api(cfg, 'setState', { changes: send }).then(function (r) {
         var done = {}; (r.applied || []).forEach(function (id) { done[id] = true; });
         (r.conflicts || []).forEach(function (c) { done[c.change.id] = true; if (JSON.stringify(c.change.value) !== JSON.stringify(c.server.value)) conflicts.push(c); });
-        S = r.state || S; lsSet(K.state, S);
+        S = r.state ? rapi(r.state) : S; lsSet(K.state, S);
         // diubah lagi selagi terkirim: tetap di antrean, berangkat dari versi server yang baru
         var sentAt = {}; send.forEach(function (c) { sentAt[c.id] = c.at; });
         Q = Q.filter(function (q) {
@@ -237,7 +252,7 @@
         if (!r.unchanged) { T = { version: r.version, trip: r.trip, at: nowISO() }; lsSet(K.trip, T); build(); }
         else if (T) { T.at = nowISO(); lsSet(K.trip, T); }
       });
-    }).then(function () { return api(cfg, 'getState', {}).then(function (st) { S = st || S; lsSet(K.state, S); }); })
+    }).then(function () { return api(cfg, 'getState', {}).then(function (st) { S = st ? rapi(st) : S; lsSet(K.state, S); }); })
       .then(function () { return api(cfg, 'getExpenses', {}).then(function (r) { SEXP = r.rows || []; lsSet(K.srvExp, SEXP); EXP.forEach(function (e) { if (e.synced && SEXP.some(function (x) { return x.appId === e.id; })) e.inSheet = true; }); EXP = EXP.filter(function (e) { return !e.inSheet; }); lsSet(K.exp, EXP); Object.keys(ED).forEach(function (k) { if (ED[k].sent) delete ED[k]; }); lsSet(K.expEd, ED); }); });
     return p.then(function () { if (late || edErr) throw late || edErr; }).then(function () { net.last = nowISO(); logSync('Berhasil'); }, function (e) {
       net.err = e.message; logSync('Gagal: ' + e.message); if (e.code === 'auth') openSetup('Token ditolak server. Tempel kode setup yang baru.');
