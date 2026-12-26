@@ -6,7 +6,7 @@
  */
 (function () {
   'use strict';
-  var APP_VERSION = '2026.12.27-17';
+  var APP_VERSION = '2026.12.27-18';
   var K = { cfg: 'jp27_api_cfg_v1', dev: 'jp27_device_v1', trip: 'jp27_trip_v2', state: 'jp27_state_v2', queue: 'jp27_queue_v2', exp: 'jp27_expenses_v2', srvExp: 'jp27_srv_expenses_v2', expEd: 'jp27_exp_edit_v1', ui: 'jp27_ui_v2' };
   var TZ = 'Asia/Tokyo';
   var KAT = ['Hotel', 'Tiket & atraksi', 'Makan', 'Transport', 'Pesawat', 'Purchase', 'Data package', 'Clothing', 'Souvenir', 'Taxes'];
@@ -1343,7 +1343,7 @@
     else if (r.name === 'booking') html = vBooking();
     else if (r.name === 'budget') html = r.arg.indexOf('new') === 0 ? vBudgetNew(r.arg.slice(4)) : vBudget();
     else if (r.name === 'lainnya') { html = vLainnya(r.arg.split('/')[0]); if (html == null) live = function () { LY.leave(); return IX.hub(app); }; }
-    else if (r.name === 'panduan') { html = needData(); if (!html && guideOf(r.arg)) live = function () { LY.leave(); return IX.guide(app, r.arg); }; else if (!html) html = hdr('', 'Panduan', '', ['#jadwal', 'Jadwal']) + '<div class="wrap"><div class="card"><p class="sub">Panduan hari ini belum ada di data HP. Sambungkan ke internet lalu sinkron.</p><button class="btn pri" data-act="sync">Sinkron sekarang</button></div></div>'; }
+    else if (r.name === 'panduan') { html = needData(); if (!html && guideOf(r.arg.split('/')[0])) live = function () { LY.leave(); return IX.guide(app, r.arg); }; else if (!html) html = hdr('', 'Panduan', '', ['#jadwal', 'Jadwal']) + '<div class="wrap"><div class="card"><p class="sub">Panduan hari ini belum ada di data HP. Sambungkan ke internet lalu sinkron.</p><button class="btn pri" data-act="sync">Sinkron sekarang</button></div></div>'; }
     else { html = vJadwal(); tab = 'jadwal'; }
     var active = document.activeElement, keep = active && active.getAttribute && active.getAttribute('data-act') === 'note' ? active.getAttribute('data-key') : null;
     if (live) live(); else { IX.leave(); LY.leave(); app.innerHTML = html; }

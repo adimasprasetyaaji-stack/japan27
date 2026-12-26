@@ -195,12 +195,26 @@ window.JP27IX = function (env) {
     }
     changed(o) {
       var me = this, md = this.props.md;
-      ['done', 'prep'].forEach(function (k) { if (!o[k]) return; var c = me.shared(k), p = 'pg/' + md + '/' + k[0]; Object.keys(Object.assign({}, c, o[k])).forEach(function (i) { if (!!c[i] !== !!o[k][i]) env.setSv(p + i, !!o[k][i]); }); });
+      ['done', 'prep'].forEach(function (k) { if (!o[k]) return; var c = me.shared(k), p = 'pg/' + md + '/' + k[0]; Object.keys(Object.assign({}, c, o[k])).forEach(function (i) { if (!!c[i] === !!o[k][i]) return; if (k === 'done') me.misi(i, !!o[k][i]); else env.setSv(p + i, !!o[k][i]); }); });
       var keep = {}; Object.keys(this.state).forEach(function (k) { if (!TRANS[k]) keep[k] = me.state[k]; }); store[md] = keep;
       try { localStorage.setItem(LOCAL, JSON.stringify(store)); } catch (e) {}
       if (o.tab) { var h = this.el && this.el.querySelector('.hero'); if (h && window.scrollY > h.offsetHeight) window.scrollTo(0, h.offsetHeight); }
     }
-    shared(k) { var o = {}, p = 'pg/' + this.props.md + '/' + k[0]; env.keys(p).forEach(function (x) { if (env.sv(x)) o[x.slice(p.length)] = true; }); return o; }
+    /* kegiatan jadwal -> misinya; kosong bila data trip di HP masih versi lama */
+    acts() { var t = env.trip(), g = (((t.layar || {}).Detail || {}).GP || {})[this.props.md]; return g ? g.a : {}; }
+    shared(k) {
+      var o = {}, p = 'pg/' + this.props.md + '/' + k[0], A = k === 'done' ? this.acts() : {}; env.keys(p).forEach(function (x) { if (env.sv(x)) o[x.slice(p.length)] = true; });
+      Object.keys(A).forEach(function (a) { if (env.sv('done/' + a)) A[a].s.forEach(function (m) { o[m.i] = true; }); }); return o;
+    }
+    /* satu misi dicentang atau dibatalkan. Aturannya sama dengan Jadwal: semua misi selesai = kegiatannya selesai */
+    misi(i, on) {
+      var A = this.acts(), p = 'pg/' + this.props.md + '/d', id = Object.keys(A).filter(function (a) { return A[a].s.some(function (m) { return String(m.i) === String(i); }); })[0], S = id ? A[id].s : [];
+      var put = function (j, v) { if (!!env.sv(p + j) !== v) env.setSv(p + j, v); };
+      if (!id) { put(i, on); return; }
+      if (on) { put(i, true); if (S.every(function (m) { return env.sv(p + m.i); })) { env.setSv('done/' + id, true); S.forEach(function (m) { put(m.i, false); }); } return; }
+      if (env.sv('done/' + id)) { env.setSv('done/' + id, false); S.forEach(function (m) { if (String(m.i) !== String(i)) put(m.i, true); }); }
+      put(i, false);
+    }
     values() {
       this.state.done = this.shared('done'); this.state.prep = this.shared('prep');
       var v = this.renderVals(), D = this.D, p = this.props, g = p.g, all = env.guides(), ms = Object.keys(all).sort(), i = ms.indexOf(p.md), w = width();
@@ -509,7 +523,10 @@ window.JP27IX = function (env) {
   }
   window.addEventListener('resize', function () { if (cur) cur.draw(); });
   return {
-    guide: function (el, md) { var g = env.guides()[md], mk = function () { return new (g.kind === 'B' ? GuideB : GuideA)({ md: md, g: g, D: g.D, src: g }).init(); }; mk.src = g; return open(el, 'g' + md, mk); },
+    /* arg: <tanggal> atau <tanggal>/<tab>/<nomor pemberhentian> */
+    guide: function (el, arg) { var q = arg.split('/'), md = q[0], g = env.guides()[md], mk = function () { return new (g.kind === 'B' ? GuideB : GuideA)({ md: md, g: g, D: g.D, src: g }).init(); }; mk.src = g; var fresh = open(el, 'g' + md, mk);
+      if (q[1] && cur.to !== arg && (g.D.TABS || []).some && g.D.TABS.some(function (t) { return t[0] === q[1]; })) { var o = { tab: q[1] }; if (/^\d+$/.test(q[2] || '')) { o.x = Object.assign({}, cur.state.x); o.x[q[1]] = Object.assign({}, o.x[q[1]], { i: +q[2] }); } cur.setState(o); }
+      cur.to = arg; return fresh; },
     hub: function (el) { var t = env.trip(), mk = function () { return new Hub({ src: t }); }; mk.src = t; return open(el, 'hub', mk); },
     leave: function () { if (cur) { if (cur.stop) cur.stop(); cur.el = null; } cur = null; }
   };
