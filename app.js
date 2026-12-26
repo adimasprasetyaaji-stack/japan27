@@ -6,7 +6,7 @@
  */
 (function () {
   'use strict';
-  var APP_VERSION = '2026.12.26-16';
+  var APP_VERSION = '2026.12.27-17';
   var K = { cfg: 'jp27_api_cfg_v1', dev: 'jp27_device_v1', trip: 'jp27_trip_v2', state: 'jp27_state_v2', queue: 'jp27_queue_v2', exp: 'jp27_expenses_v2', srvExp: 'jp27_srv_expenses_v2', expEd: 'jp27_exp_edit_v1', ui: 'jp27_ui_v2' };
   var TZ = 'Asia/Tokyo';
   var KAT = ['Hotel', 'Tiket & atraksi', 'Makan', 'Transport', 'Pesawat', 'Purchase', 'Data package', 'Clothing', 'Souvenir', 'Taxes'];
@@ -1283,35 +1283,73 @@
   /* alamat -> papan interaktif; null = pakai layar lama (data trip versi baru belum turun) */
   var LYB = { konten: 'Konten', vlog: 'Vlog', reels: 'Konten', yt: 'Vlog', foto: 'Foto', frasa: 'Frasa', tips: 'Tips', halal: 'Halal', toilet: 'Toilet', koper: 'Koper', darurat: 'Darurat', sinkron: 'Sinkron' };
   function layar(r, app) {
-    var bk = null, prep = null;
-    if (r.name === 'lainnya') { bk = LYB[r.arg]; if (!bk || (!D && bk !== 'Sinkron')) return null; }
+    var bk = null, prep = null, go = '';
+    if (r.name === 'lainnya') { var sl = r.arg.indexOf('/'); bk = LYB[sl < 0 ? r.arg : r.arg.slice(0, sl)]; if (!bk || (!D && bk !== 'Sinkron')) return null; go = sl < 0 ? '' : r.arg.slice(sl + 1); }
     else if (!D) return null;
-    else if (r.name === 'peta') bk = 'Peta';
-    else if (r.name === 'booking') { if (r.arg.indexOf('pdf/') === 0) { bk = 'BookingPdf'; prep = function (c) { c.at(r.arg.slice(4)); }; } else bk = 'Booking'; }
-    else if (r.name === 'budget') { bk = 'Budget'; var nw = r.arg.indexOf('new') === 0; prep = function (c) { c.pull(); c.at(nw, r.arg.slice(4)); }; }
+    else if (r.name === 'peta') { bk = 'Peta'; go = r.arg; }
+    else if (r.name === 'booking') { if (r.arg.indexOf('pdf/') === 0) { bk = 'BookingPdf'; prep = function (c) { c.at(r.arg.slice(4)); }; } else { bk = 'Booking'; go = r.arg; } }
+    else if (r.name === 'budget') { bk = 'Budget'; var nw = r.arg.indexOf('new') === 0; go = nw ? '' : r.arg; prep = function (c) { c.pull(); c.at(nw, r.arg.slice(4)); }; }
     else if (r.name === 'detail') { bk = 'Main'; prep = function (c) { if (!c.at(r.arg)) { toast('Kegiatan ini tidak ada lagi di data terbaru.'); location.replace('#jadwal'); } }; }
-    else if (r.name !== 'panduan') { bk = 'Main'; prep = function (c) { c.at(null); }; }
+    else if (r.name !== 'panduan') { bk = 'Main'; go = r.arg; prep = function (c) { c.at(null); }; }
     if (!bk || !LY.ready(bk)) return null;
-    return function () { IX.leave(); LY.open(app, bk, prep); };
+    return function () {
+      IX.leave(); LY.open(app, bk, function (c, fresh) {
+        if (prep) prep(c, fresh);
+        // tujuan tombol penghubung dibuka sekali; menggambar ulang tidak mengubah pilihan orang
+        if (LNK.at !== location.hash) { LNK.at = location.hash; LNK.key = go && c.ln && !LNK.back ? c.ln(go) : ''; LNK.go = !!LNK.key; }
+      });
+    };
   }
+  /* tombol penghubung (a[data-ln]): ingat asalnya, sorot tujuannya, sediakan jalan kembali */
+  var LNK = { at: null, usap: false, key: '', go: false, back: false }, RET = [];
+  function retName(h) {
+    var p = decodeURIComponent(h.slice(1)).split('/'), n = p[0] === 'lainnya' ? { konten: 'Reels', vlog: 'Video', foto: 'Foto', frasa: 'Frasa', tips: 'Tips', halal: 'Halal', toilet: 'Toilet', koper: 'Koper' }[p[1]] || 'Lainnya' : { detail: 'kegiatan', peta: 'Peta', booking: 'Booking', budget: 'Budget' }[p[0]] || 'Jadwal';
+    return 'Kembali ke ' + n;
+  }
+  function pill() {
+    var b = $('#balik'), t = RET[RET.length - 1], on = !!t && !LY_POP.test(location.hash);
+    if (!b) { if (!on) return; b = document.createElement('button'); b.id = 'balik'; b.type = 'button'; b.onclick = function () { var q = RET[RET.length - 1]; if (q) location.replace(q.h); }; document.body.appendChild(b); }
+    b.hidden = !on; if (on) { b.innerHTML = ic('left', 18) + '<span></span>'; b.lastChild.textContent = retName(t.h); }
+  }
+  function sorot(k) {
+    var find = function () { return $$('#app [data-a]').filter(function (e) { return e.getAttribute('data-a') === k; })[0] || null; };
+    var ke = function () { var e = find(); if (e) e.scrollIntoView({ block: 'start' }); return e; }, h = location.hash; LNK.usap = false;
+    // layar yang sudah terbuka digambar pada bingkai berikutnya
+    var n = 0, coba = function () {
+      if (location.hash !== h) return; if (!ke()) { if (n++ < 20) requestAnimationFrame(coba); return; }
+      setTimeout(function () { if (location.hash !== h) return; if (!LNK.usap) ke(); var e = find(); if (e) { e.classList.remove('kena'); void e.offsetWidth; e.classList.add('kena'); } }, 420);
+    };
+    coba();
+  }
+  ['touchmove', 'wheel'].forEach(function (n) { window.addEventListener(n, function () { LNK.usap = true; }, { passive: true }); });
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('a'); if (!a) return;
+    if (a.closest('#tabs')) { RET = []; pill(); return; }
+    if (!a.hasAttribute('data-ln')) return;
+    var h = a.getAttribute('href') || ''; if (h.charAt(0) !== '#') return;
+    if (h === location.hash) { e.preventDefault(); LNK.at = null; render(); return; }
+    RET.push({ h: location.hash || '#jadwal', y: window.scrollY, f: FROM }); if (RET.length > 6) RET.shift();
+  }, true);
   function route() { var h = decodeURIComponent((location.hash || '#jadwal').slice(1)); var parts = h.split('/'); return { name: parts[0] || 'jadwal', arg: parts.slice(1).join('/') }; }
   function render() {
     var r = route(), app = $('#app'), y = window.scrollY, base = function (x) { return String(x || '').replace(/^#detail\/.*/, '#jadwal').replace(/^#?$/, '#jadwal'); }, same = render._last != null && base(render._last) === base(location.hash), html, posKey = null;
-    var tab = { detail: 'jadwal', panduan: 'jadwal', budget: 'budget' }[r.name] || r.name, live = layar(r, app);
-    if (render._last != null) SCR[render._last] = y; if (r.name !== 'detail') FROM = location.hash || '#jadwal';
+    var tab = { detail: 'jadwal', panduan: 'jadwal', budget: 'budget' }[r.name] || r.name, live = layar(r, app), top = RET[RET.length - 1], bal = null;
+    if (top && top.h === (location.hash || '#jadwal') && render._last !== location.hash) { bal = RET.pop(); LNK.back = true; }
+    if (render._last != null) SCR[render._last] = y; if (r.name !== 'detail') FROM = location.hash || '#jadwal'; else if (bal) FROM = bal.f;
     if (!same && LY_POP.test(render._last || '') && SCR[location.hash] != null) { same = true; y = SCR[location.hash]; }
     if (live) html = '';
     else if (r.name === 'detail') html = vJadwal();
     else if (r.name === 'peta') html = vPeta(r.arg);
     else if (r.name === 'booking') html = vBooking();
     else if (r.name === 'budget') html = r.arg.indexOf('new') === 0 ? vBudgetNew(r.arg.slice(4)) : vBudget();
-    else if (r.name === 'lainnya') { html = vLainnya(r.arg); if (html == null) live = function () { LY.leave(); return IX.hub(app); }; }
+    else if (r.name === 'lainnya') { html = vLainnya(r.arg.split('/')[0]); if (html == null) live = function () { LY.leave(); return IX.hub(app); }; }
     else if (r.name === 'panduan') { html = needData(); if (!html && guideOf(r.arg)) live = function () { LY.leave(); return IX.guide(app, r.arg); }; else if (!html) html = hdr('', 'Panduan', '', ['#jadwal', 'Jadwal']) + '<div class="wrap"><div class="card"><p class="sub">Panduan hari ini belum ada di data HP. Sambungkan ke internet lalu sinkron.</p><button class="btn pri" data-act="sync">Sinkron sekarang</button></div></div>'; }
     else { html = vJadwal(); tab = 'jadwal'; }
     var active = document.activeElement, keep = active && active.getAttribute && active.getAttribute('data-act') === 'note' ? active.getAttribute('data-key') : null;
     if (live) live(); else { IX.leave(); LY.leave(); app.innerHTML = html; }
     $$('#tabs a').forEach(function (a) { if (a.getAttribute('data-tab') === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-    window.scrollTo(0, same ? y : 0); render._last = location.hash;
+    window.scrollTo(0, bal ? bal.y : same ? y : 0); render._last = location.hash; LNK.back = false; pill();
+    if (LNK.go) { LNK.go = false; sorot(LNK.key); }
     if (!same && r.name === 'jadwal' && UI.filter !== 'today') { var td = $('.dcard.now'); if (td) td.scrollIntoView({ block: 'start' }); }
     if (r.name === 'detail' && D && !LY.ready('Main')) openDetail(r.arg);
     if (keep) { var ta = $('textarea[data-key="' + keep + '"]'); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } }
