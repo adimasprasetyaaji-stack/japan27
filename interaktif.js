@@ -182,7 +182,8 @@ window.JP27IX = function (env) {
 
   /* ---------------------------------------------------- 3. panduan harian
    * Misi dan persiapan yang dicentang tersinkron ke semua HP (path pg/<hari>/<d|p><id>).
-   * Pilihan lain (tinggi anak, wahana favorit, plan B, biaya) disimpan di HP ini saja. */
+   * Wahana yang diberi hati juga tersinkron (path mau/<hari>/<k|a><nomor wahana>); urutan RIDES di data trip tidak boleh diubah.
+   * Pilihan lain (tinggi anak, plan B, biaya) disimpan di HP ini saja. */
   var LOCAL = 'jp27_ix_v1', store = (function () { try { return JSON.parse(localStorage.getItem(LOCAL) || '{}') || {}; } catch (e) { return {}; } })();
   var TRANS = { done: 1, prep: 1, boom: 1, big: 1, open: 1 };
   class Guide extends DCLogic {
@@ -196,9 +197,16 @@ window.JP27IX = function (env) {
     changed(o) {
       var me = this, md = this.props.md;
       ['done', 'prep'].forEach(function (k) { if (!o[k]) return; var c = me.shared(k), p = 'pg/' + md + '/' + k[0]; Object.keys(Object.assign({}, c, o[k])).forEach(function (i) { if (!!c[i] === !!o[k][i]) return; if (k === 'done') me.misi(i, !!o[k][i]); else env.setSv(p + i, !!o[k][i]); }); });
+      if (o.vote) { var lama = this.votes(); Object.keys(Object.assign({}, lama, o.vote)).forEach(function (i) { if (!!lama[i] !== !!o.vote[i]) env.setSv('mau/' + md + '/' + i, !!o.vote[i]); }); }
       var keep = {}; Object.keys(this.state).forEach(function (k) { if (!TRANS[k]) keep[k] = me.state[k]; }); store[md] = keep;
       try { localStorage.setItem(LOCAL, JSON.stringify(store)); } catch (e) {}
       if (o.tab) { var h = this.el && this.el.querySelector('.hero'); if (h && window.scrollY > h.offsetHeight) window.scrollTo(0, h.offsetHeight); }
+    }
+    /* hati yang belum pernah tersinkron (dari aplikasi versi lama) tetap tampil sampai naik() mengirimnya */
+    votes() {
+      var o = {}, p = 'mau/' + this.props.md + '/', L = (store[this.props.md] || {}).vote || {};
+      Object.keys(L).forEach(function (i) { if (L[i] && env.sv(p + i) === undefined) o[i] = true; });
+      env.keys(p).forEach(function (x) { if (env.sv(x)) o[x.slice(p.length)] = true; }); return o;
     }
     /* kegiatan jadwal -> misinya; kosong bila data trip di HP masih versi lama */
     acts() { var t = env.trip(), g = (((t.layar || {}).Detail || {}).GP || {})[this.props.md]; return g ? g.a : {}; }
@@ -216,7 +224,7 @@ window.JP27IX = function (env) {
       put(i, false);
     }
     values() {
-      this.state.done = this.shared('done'); this.state.prep = this.shared('prep');
+      this.state.done = this.shared('done'); this.state.prep = this.shared('prep'); this.state.vote = this.votes();
       var v = this.renderVals(), D = this.D, p = this.props, g = p.g, all = env.guides(), ms = Object.keys(all).sort(), i = ms.indexOf(p.md), w = width();
       var link = function (m) { return m ? { h: '#panduan/' + m, t: all[m].day.replace(/^\S+ /, '') } : null; };
       return Object.assign(v, { sbg: (SCN[g.sc] || SCN.tiba)[0], hz: Math.max(0.9, w / 390).toFixed(4), z: ((w - 32) / 358).toFixed(4), mpath: D.MPATH, mh: D.MH, np: D.PREP.length, title: g.title, day: g.day, tcols: 'repeat(' + (D.TABS.length || D.TABS) + ',minmax(0,1fr))',
@@ -528,6 +536,8 @@ window.JP27IX = function (env) {
       if (q[1] && cur.to !== arg && (g.D.TABS || []).some && g.D.TABS.some(function (t) { return t[0] === q[1]; })) { var o = { tab: q[1] }; if (/^\d+$/.test(q[2] || '')) { o.x = Object.assign({}, cur.state.x); o.x[q[1]] = Object.assign({}, o.x[q[1]], { i: +q[2] }); } cur.setState(o); }
       cur.to = arg; return fresh; },
     hub: function (el) { var t = env.trip(), mk = function () { return new Hub({ src: t }); }; mk.src = t; return open(el, 'hub', mk); },
+    /* hati yang dulu hanya tersimpan di HP ini dikirim ke semua HP, sesudah keadaan server diketahui */
+    naik: function () { Object.keys(store).forEach(function (md) { var L = (store[md] || {}).vote || {}; Object.keys(L).forEach(function (i) { var p = 'mau/' + md + '/' + i; if (L[i] && env.sv(p) === undefined) env.setSv(p, true); }); }); },
     leave: function () { if (cur) { if (cur.stop) cur.stop(); cur.el = null; } cur = null; }
   };
 };
