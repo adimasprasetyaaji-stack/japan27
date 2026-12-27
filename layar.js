@@ -451,7 +451,7 @@ window.JP27LY = function (env) {
       // catatan: bintang dan tulisan
       const sr = (s.star || {})[a.id] || 0; o.star = [1, 2, 3, 4, 5].map((n) => ({ l: n + ' bintang', on: sr === n, bg: n <= sr ? '#FFD84D' : '#EEF3FB', fg: n <= sr ? '#7A5200' : '#A9B9D0', pick: () => set({ star: { ...s.star, [a.id]: sr === n ? 0 : n } }) })); o.starT = ['Ketuk bintangnya setelah pulang dari sini', 'Cukup sekali', 'Biasa saja', 'Seru', 'Seru sekali', 'Mau ke sini lagi!'][sr];
       o.my = s.notes[a.id] || ''; const wr = (t) => set({ notes: { ...s.notes, [a.id]: t } }); o.write = (e) => wr(e.target.value); o.chips = ['Anak-anak suka', 'Antre lama', 'Mahal', 'Toiletnya dekat', 'Bawa jaket lebih'].map((t) => ({ t, pick: () => wr(o.my ? o.my + (o.my.endsWith(' ') ? '' : ', ') + t.toLowerCase() : t) }));
-      o.ln = this.lnk(a); o.hasLn = o.ln.length > 0; o.g = day.g || { gName: '', gSub: '', gHref: '#' }; o.hasG = !!day.g; o.pdf = a.pdf; o.hasPdf = !!a.pdf; o.pdfGo = () => env.guidePdf(a.id); o.slA = ix % 2 === 0; o.slB = !o.slA; return o;
+      o.ln = this.lnk(a); o.hasLn = o.ln.length > 0; o.g = day.g || { gName: '', gSub: '', gHref: '#' }; o.hasG = !!day.g && ((q) => !q || !q.g || q.g.includes(a.id))(this.GP[day.md]); o.pdf = a.pdf; o.hasPdf = !!a.pdf; o.pdfGo = () => env.guidePdf(a.id); o.slA = ix % 2 === 0; o.slB = !o.slA; return o;
     }
   }
   class Peta extends Board {
