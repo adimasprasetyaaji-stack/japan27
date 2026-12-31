@@ -6,7 +6,7 @@
  */
 (function () {
   'use strict';
-  var APP_VERSION = '2026.12.31-24';
+  var APP_VERSION = '2026.12.31-25';
   var K = { cfg: 'jp27_api_cfg_v1', dev: 'jp27_device_v1', trip: 'jp27_trip_v2', state: 'jp27_state_v2', queue: 'jp27_queue_v2', exp: 'jp27_expenses_v2', srvExp: 'jp27_srv_expenses_v2', expEd: 'jp27_exp_edit_v1', ui: 'jp27_ui_v2' };
   var TZ = 'Asia/Tokyo';
   var KAT = ['Hotel', 'Tiket & atraksi', 'Makan', 'Transport', 'Pesawat', 'Purchase', 'Data package', 'Clothing', 'Souvenir', 'Taxes'];
@@ -284,14 +284,15 @@
     var what = c.change.path.split('/')[0], key = c.change.path.split('/').slice(1).join('/');
     var p = D && D.byKey[key], label = { done: 'status selesai', note: 'catatan', photos: 'foto referensi', pdfs: 'PDF booking', pg: 'centang di panduan', ld: 'tanda selesai', lf: 'tanda suka', seen: 'tanda sudah dilihat', todo: 'daftar yang harus diurus', le: 'isi ide', kumpul: 'titik kumpul', ps: 'daftar tempat', kp: 'centang koper', kg: 'berat koper', lt: 'centang klip', star: 'bintang', mau: 'wahana pilihan', brg: 'daftar barang' }[what] || what;
     var show = function (v) { return /^(done|pg|ld|lf|seen|todo|ps|kp|lt|star|mau|brg)$/.test(what) ? (v ? 'Ya' : 'Tidak') : Array.isArray(v) ? v.length + ' file' : v && typeof v === 'object' ? (v.del ? '(dihapus)' : Object.keys(v).filter(function (k) { return typeof v[k] === 'string' && v[k]; }).map(function (k) { return v[k]; }).join(' · ').slice(0, 240)) : (v || '(kosong)'); };
-    var both = what === 'note' && c.change.value && c.server.value;
+    // foto: gabungan memakai urutan HP ini, lalu foto yang hanya ada di HP lain
+    var fotos = what === 'photos' && Array.isArray(c.change.value) && Array.isArray(c.server.value), both = fotos || (what === 'note' && c.change.value && c.server.value);
     sheet('<div class="hd"><b>Dua HP mengubah ' + esc(label) + '</b></div>' +
       '<p class="sub">' + esc(p ? hotelize(p.n) : key) + '</p>' +
       '<div class="card" style="background:var(--bg)"><p class="lbl">Versi HP ini</p><p style="margin:0">' + esc(show(c.change.value)) + '</p></div>' +
       '<div class="card" style="background:var(--bg)"><p class="lbl">Versi ' + esc((sv('dev/' + c.server.by) || {}).name || 'HP lain') + '</p><p style="margin:0">' + esc(show(c.server.value)) + '</p></div>' +
       '<div class="grid2"><button class="btn" id="cfOther">Pakai versi HP lain</button><button class="btn pri" id="cfMine">Pakai versi saya</button></div>' + (both ? '<button class="btn" id="cfBoth">Gabungkan keduanya</button>' : ''), function (m) {
         var send = function (val) { conflicts.shift(); Q.push(Object.assign({}, c.change, { type: 'state', id: uid(), value: val, force: true, at: nowISO() })); lsSet(K.queue, Q); closeModal(); soon(); showConflict(); };
-        if (both) $('#cfBoth', m).onclick = function () { send(c.server.value + '\n' + c.change.value); };
+        if (both) $('#cfBoth', m).onclick = function () { var A = c.change.value, B = c.server.value; send(fotos ? A.concat(B.filter(function (y) { return !A.some(function (x) { return (x.rid && x.rid === y.rid) || (x.lid && x.lid === y.lid); }); })) : B + '\n' + A); };
         $('#cfOther', m).onclick = function () { conflicts.shift(); closeModal(); showConflict(); };
         $('#cfMine', m).onclick = function () { send(c.change.value); };
       });
