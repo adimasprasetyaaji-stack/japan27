@@ -6,7 +6,7 @@
  */
 (function () {
   'use strict';
-  var APP_VERSION = '2026.12.31-25';
+  var APP_VERSION = '2027.01.01-1';
   var K = { cfg: 'jp27_api_cfg_v1', dev: 'jp27_device_v1', trip: 'jp27_trip_v2', state: 'jp27_state_v2', queue: 'jp27_queue_v2', exp: 'jp27_expenses_v2', srvExp: 'jp27_srv_expenses_v2', expEd: 'jp27_exp_edit_v1', ui: 'jp27_ui_v2' };
   var TZ = 'Asia/Tokyo';
   var KAT = ['Hotel', 'Tiket & atraksi', 'Makan', 'Transport', 'Pesawat', 'Purchase', 'Data package', 'Clothing', 'Souvenir', 'Taxes'];
@@ -271,7 +271,7 @@
     fall().then(function (files) {
       var have = {}; files.forEach(function (f) { if (f.rid && f.blob) have[f.rid] = true; });
       HAVE = have;
-      var todo = want.filter(function (x, i) { return !have[x.rid] && want.findIndex(function (y) { return y.rid === x.rid; }) === i; }).slice(0, 20);
+      var todo = want.filter(function (x, i) { return !have[x.rid] && want.findIndex(function (y) { return y.rid === x.rid; }) === i; }).slice(0, 60);
       todo.reduce(function (pp, x) {
         return pp.then(function () { return api(cfg, 'getFile', { id: x.rid }, 120000); }).then(function (r) {
           return fput({ lid: x.lid || ('r-' + x.rid), rid: x.rid, name: r.name, mime: r.mime, blob: b64ToBlob(r.base64, r.mime), kind: /pdf/.test(r.mime) ? 'pdf' : 'photo' }).then(function () { HAVE[x.rid] = true; });
@@ -1041,6 +1041,25 @@
     if (bind) bind(m);
   }
   function closeModal(silent) { var m = $('#modal'); m.hidden = true; m.innerHTML = ''; if (silent !== true && /^#detail\//.test(location.hash) && !LY.ready('Main')) { location.hash = '#jadwal'; } if (closeModal._url) { URL.revokeObjectURL(closeModal._url); closeModal._url = null; } }
+  /* halaman PDF dalam kotak yang bisa digulir; z = lebar halaman dibanding lebar kotak */
+  function zoomPdf(box, m, x, f, url) {
+    var z = 1, inn = document.createElement('div'), two = null, tap = 0, tx = 0, ty = 0; inn.className = 'zv-i';
+    var set = function (n, cx, cy) {
+      n = Math.max(1, Math.min(7, n)); var r = box.getBoundingClientRect(), k = n / z; if (cx == null) { cx = r.left + r.width / 2; cy = r.top + r.height / 2; }
+      var px = cx - r.left, py = cy - r.top, l = (box.scrollLeft + px) * k - px, t = (box.scrollTop + py) * k - py; z = n; inn.style.width = z * 100 + '%'; box.scrollLeft = l; box.scrollTop = t;
+    };
+    var far = function (t) { return Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY); };
+    box.addEventListener('touchstart', function (e) { if (e.touches.length === 2) two = { d: far(e.touches), z: z }; }, { passive: true });
+    box.addEventListener('touchmove', function (e) { if (!two || e.touches.length !== 2) return; e.preventDefault(); set(two.z * far(e.touches) / two.d, (e.touches[0].clientX + e.touches[1].clientX) / 2, (e.touches[0].clientY + e.touches[1].clientY) / 2); }, { passive: false });
+    box.addEventListener('touchend', function (e) { if (e.touches.length < 2) two = null; }, { passive: true });
+    box.addEventListener('click', function (e) { var n = Date.now(); if (n - tap < 350 && Math.hypot(e.clientX - tx, e.clientY - ty) < 30) { tap = 0; set(z > 1.5 ? 1 : 3.2, e.clientX, e.clientY); } else { tap = n; tx = e.clientX; ty = e.clientY; } });
+    $('[data-zb]', m).onclick = function () { set(z * 1.6); }; $('[data-zk]', m).onclick = function () { set(z / 1.6); };
+    pdfPages({ lid: f.lid, rid: f.rid || x.rid, name: f.name }).then(function (p) {
+      var i = 0; return (function next() {
+        if (!box.isConnected || i >= p.n) return; return p.page(i++, true).then(function (g) { var im = new Image(); im.alt = 'Halaman ' + i; im.style.aspectRatio = '1/' + g.r; im.src = g.src; if (i === 1) { box.textContent = ''; box.appendChild(inn); } inn.appendChild(im); return next(); });
+      })();
+    }).catch(function () { if (!box.isConnected || inn.childNodes.length) return; var fr = document.createElement('iframe'); fr.className = 'viewer'; fr.src = url; fr.title = f.name; $('.zv-b', m).remove(); box.replaceWith(fr); });
+  }
   function openFile(x, title) {
     var find = x.lid ? fget(x.lid) : Promise.resolve(null);
     find.then(function (f) {
@@ -1056,10 +1075,11 @@
       var url = URL.createObjectURL(f.blob); closeModal._url = url;
       var isImg = /^image\//.test(f.mime);
       sheet('<div class="hd"><span class="pdf" style="width:auto;border:0;padding:0;min-height:0"><span class="ic">' + (isImg ? 'IMG' : 'PDF') + '</span></span><b>' + esc(title || f.name) + '</b><button class="x" aria-label="Tutup" data-x>✕</button></div>' +
-        (isImg ? '<img class="viewer img" src="' + url + '" alt="' + esc(f.name) + '">' : '<iframe class="viewer" src="' + url + '" title="' + esc(f.name) + '"></iframe>') +
+        (isImg ? '<img class="viewer img" src="' + url + '" alt="' + esc(f.name) + '">' : '<div class="viewer zv" data-zv tabindex="0" aria-label="' + esc(f.name) + '"><p class="zv-t">Menyiapkan halaman…</p></div><div class="zv-b"><span>Cubit atau ketuk dua kali untuk memperbesar</span><button class="btn" data-zk aria-label="Perkecil">−</button><button class="btn" data-zb aria-label="Perbesar">+</button></div>') +
         '<p class="small" style="margin:0;color:var(--ok)">✓ Tersimpan di HP · bisa dibuka tanpa sinyal</p>' +
         '<div class="grid2"><a class="btn" href="' + url + '" target="_blank" rel="noopener">Layar penuh</a><button class="btn pri" data-share>Bagikan / simpan</button></div>', function (m) {
           $('[data-x]', m).onclick = closeModal;
+          var zv = $('[data-zv]', m); if (zv) zoomPdf(zv, m, x, f, url);
           $('[data-share]', m).onclick = function () {
             var file = new File([f.blob], f.name, { type: f.mime });
             if (navigator.canShare && navigator.canShare({ files: [file] })) navigator.share({ files: [file], title: f.name }).catch(function () {});
@@ -1165,10 +1185,10 @@
             }, function () { return []; });
           });
         })).then(function (text) {
-          return { n: doc.numPages, text: text, page: function (i) {
+          return { n: doc.numPages, text: text, page: function (i, besar) {
             return doc.getPage(i + 1).then(function (pg) {
-              var v0 = pg.getViewport({ scale: 1 }), v = pg.getViewport({ scale: 1500 / v0.width }), c = document.createElement('canvas'); c.width = Math.round(v.width); c.height = Math.round(v.height);
-              return pg.render({ canvasContext: c.getContext('2d'), viewport: v }).promise.then(function () { return new Promise(function (ok) { c.toBlob(ok, 'image/png'); }); }).then(function (b) { c.width = c.height = 0; return { src: URL.createObjectURL(b), r: v0.height / v0.width }; });
+              var v0 = pg.getViewport({ scale: 1 }), lb = besar && v0.width > v0.height ? 3200 : 1500, v = pg.getViewport({ scale: lb / v0.width }), c = document.createElement('canvas'); c.width = Math.round(v.width); c.height = Math.round(v.height);
+              return pg.render({ canvasContext: c.getContext('2d'), viewport: v }).promise.then(function () { return new Promise(function (ok) { c.toBlob(ok, lb > 1500 ? 'image/jpeg' : 'image/png', .9); }); }).then(function (b) { c.width = c.height = 0; return { src: URL.createObjectURL(b), r: v0.height / v0.width }; });
             });
           } };
         });
@@ -1237,7 +1257,7 @@
     sv: sv, setSv: setSv, keys: svKeys, toast: toast, hotel: hotelOfDay, lbItems: lbItems, sun: sunTimes, anchor: anchorOf,
     kids: function (v) { if (v) { KIDS = v; lsSet('jp27_kids_v1', KIDS); } return KIDS; },
     go: function (h, rp) { if (rp) location.replace(h); else location.hash = h; }, back: function (h) { location.replace(FROM && !LY_POP.test(FROM) ? FROM : h); },
-    openFile: openFile, guidePdf: function (k) { var x = (D.t.panduanPdf || []).filter(function (o) { return o.key === k; })[0]; if (x) openFile(x, x.name); else toast('PDF panduan belum ada di data HP.'); },
+    openFile: openFile, guidePdf: function (k, n) { var x = (D.t.panduanPdf || []).filter(function (o) { return o.key === k; })[n || 0]; if (x) openFile(x, x.name); else toast('PDF panduan belum ada di data HP.'); },
     blob: function (x) { var id = x.rid || x.lid; if (FILES[id] == null) { FILES[id] = ''; fileRec(x).then(function (f) { if (f) { FILES[id] = URL.createObjectURL(f.blob); LY.draw(); } else setTimeout(function () { delete FILES[id]; }, 8000); }); } return FILES[id]; },
     addPhotos: function (path, files) { return addFiles(path, 'photo', files); }, addPdf: function (el, bk) { var f = Array.prototype.slice.call(el.files || []); el.value = ''; return addFiles('pdfs/' + bk, 'pdf', f); },
     pdfs: pdfsOf, have: function (x) { return !!(x.lid || HAVE[x.rid]); }, pages: pdfPages,

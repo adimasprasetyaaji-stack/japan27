@@ -306,13 +306,13 @@ window.JP27IX = function (env) {
       } else if (type === 'rides') {
         const kid = (k, nm) => ({ n: nm, v: s[k], h: Math.round(s[k] * 1.72) + 'px', w: Math.round(s[k] * 0.78) + 'px', dec: () => set({ [k]: Math.max(75, this.state[k] - 1) }), inc: () => set({ [k]: Math.min(135, this.state[k] + 1) }) });
         const vt = (k, i) => !!s.vote[k + i], flip = (k, i) => () => { const q = { ...this.state.vote }; q[k + i] = !q[k + i]; set({ vote: q }); };
-        const both = D.RIDES.filter((r) => s.kk >= r[1] && s.ad >= r[1]).length;
-        const top = D.RIDES.map((r, i) => ({ n: r[0], c: (vt('k', i) && s.kk >= r[1] ? 1 : 0) + (vt('a', i) && s.ad >= r[1] ? 1 : 0) })).filter((x) => x.c).sort((a, b) => b.c - a.c).slice(0, 3);
-        Object.assign(v, { okTxt: 'Kakak dan adik bisa naik ' + (both === D.RIDES.length ? 'semua ' + both : both + ' dari ' + D.RIDES.length) + ' wahana', kk: kid('kk', 'Kakak'), ad: kid('ad', 'Adik'),
+        const both = D.RIDES.filter((r) => !r[6] && s.kk >= r[1] && s.ad >= r[1]).length;
+        const RN = D.RIDES.filter((r) => !r[6]).length, top = D.RIDES.map((r, i) => ({ n: r[0], c: r[6] ? 0 : (vt('k', i) && s.kk >= r[1] ? 1 : 0) + (vt('a', i) && s.ad >= r[1] ? 1 : 0) })).filter((x) => x.c).sort((a, b) => b.c - a.c).slice(0, 3);
+        Object.assign(v, { okTxt: 'Kakak dan adik bisa naik ' + (both === RN ? 'semua ' + both : both + ' dari ' + RN) + ' wahana', kk: kid('kk', 'Kakak'), ad: kid('ad', 'Adik'),
           lines: D.LINES.map(([h, side]) => { const c = (s.kk >= h ? 1 : 0) + (s.ad >= h ? 1 : 0); return { t: h + ' cm', b: Math.round(h * 1.72) + 'px', tb: Math.round(h * 1.72) - 8 + 'px', side: side + ':8px', c: c === 2 ? '#1A7478' : c ? '#8A5A1E' : '#B83B45' }; }),
           hasTop: top.length > 0, topTxt: top.map((x) => x.n + (x.c === 2 ? ' (dua-duanya mau)' : '')).join(', '),
           areas: ['Semua'].concat(D.AREAS).map((a) => ({ t: a, on: s.area === a, pick: () => set({ area: a }), bg: s.area === a ? NAVY : '#fff', fg: s.area === a ? '#fff' : '#394E6A' })),
-          rides: D.RIDES.map((r, i) => { const k = s.kk >= r[1], a = s.ad >= r[1], ok = k && a, vk = vt('k', i), va = vt('a', i); return { area: r[2], n: r[0], min: r[1] ? r[1] + ' cm' : 'Semua', ic: 'i-' + r[3], c: ok ? r[4] : '#D5DCE8', note: r[5], ok, no: !ok, why: (k ? 'Kakak bisa' : 'Kakak kurang ' + (r[1] - s.kk) + ' cm') + ', ' + (a ? 'adik bisa' : 'adik kurang ' + (r[1] - s.ad) + ' cm'), kPick: flip('k', i), aPick: flip('a', i), kOn: vk, aOn: va, kBg: vk ? '#C93A40' : '#F2F7FE', kFg: vk ? '#fff' : '#394E6A', aBg: va ? '#C93A40' : '#F2F7FE', aFg: va ? '#fff' : '#394E6A' }; }).filter((r) => s.area === 'Semua' || r.area === s.area) });
+          rides: D.RIDES.map((r, i) => { const k = s.kk >= r[1], a = s.ad >= r[1], ok = k && a, vk = vt('k', i), va = vt('a', i); return { tutup: !!r[6], area: r[2], n: r[0], min: r[1] ? r[1] + ' cm' : 'Semua', ic: 'i-' + r[3], c: ok ? r[4] : '#D5DCE8', note: r[5], ok, no: !ok, why: (k ? 'Kakak bisa' : 'Kakak kurang ' + (r[1] - s.kk) + ' cm') + ', ' + (a ? 'adik bisa' : 'adik kurang ' + (r[1] - s.ad) + ' cm'), kPick: flip('k', i), aPick: flip('a', i), kOn: vk, aOn: va, kBg: vk ? '#C93A40' : '#F2F7FE', kFg: vk ? '#fff' : '#394E6A', aBg: va ? '#C93A40' : '#F2F7FE', aFg: va ? '#fff' : '#394E6A' }; }).filter((r) => !r.tutup && (s.area === 'Semua' || r.area === s.area)) });
       }
     });
     return v;
